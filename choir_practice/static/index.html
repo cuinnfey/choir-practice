@@ -17,6 +17,9 @@
            background:#fff; color:var(--accent); cursor:pointer; min-height:52px; }
   button.primary { background:var(--accent); color:#fff; }
   button.on { background:var(--accent); color:#fff; }
+  /* the preset that matches the mixer: filled, white bold text, thick dark border and a check mark (works without colour) */
+  button[data-preset].lit { background:#123f87; color:#fff; font-weight:800; border:5px solid #0b2554; padding:10px 18px; }
+  button[data-preset].lit::before { content:"\2713 "; }
   button:disabled { opacity:.45; cursor:not-allowed; }
   button:focus-visible, input:focus-visible, select:focus-visible { outline:4px solid #f5a623; outline-offset:2px; }
   input[type=text], select { font:inherit; padding:10px 12px; border:2px solid var(--rim); border-radius:10px; width:100%; }
@@ -86,11 +89,12 @@
   <section id="s2" hidden>
     <h2>2. What do you want to hear?</h2>
     <div>
-      <button data-preset="backing">Without the singers</button>
-      <button data-preset="singers_forward">Singers louder</button>
-      <button data-preset="only_singers">Only the singers</button>
-      <button data-preset="everything">Everything</button>
+      <button data-preset="backing" aria-pressed="false">Without the singers</button>
+      <button data-preset="singers_forward" aria-pressed="false">Singers louder</button>
+      <button data-preset="only_singers" aria-pressed="false">Only the singers</button>
+      <button data-preset="everything" aria-pressed="false">Everything</button>
     </div>
+    <span id="custom" class="small" hidden>Custom mix</span>
     <div id="parts" style="margin-top:12px"></div>
     <p class="small">"Silence" turns a part off. "Only this" plays just that part. The slider sets how loud it is.</p>
   </section>
@@ -230,9 +234,27 @@ function buildSong(){
   const sb=$("#secbtns"); sb.innerHTML="";
   (song.sections||[]).forEach(x=>{ const b=document.createElement("button"); b.textContent=x.name+" ("+fmt(x.start)+"–"+fmt(x.end)+")";
     b.onclick=()=>{ sec=x.name; setT("from",x.start); setT("to",x.end); mark(b); }; sb.appendChild(b); });
-  mark($("#whole")); drawParts();
+  mark($("#whole")); drawParts(); loadPresets();
 }
 function mark(b){ document.querySelectorAll("#s3 button").forEach(x=>x.classList.remove("on")); b.classList.add("on"); }
+// Which preset the mixer matches right now (null = none: a hand-set mix). `presets` is what /api/preset returns for each key.
+const PRESET_KEYS=["backing","singers_forward","only_singers","everything"];
+let PRESETS={};
+function activePreset(st,presets,tol=0.005){
+  for(const k of PRESET_KEYS){ const p=presets[k]; if(!p) continue; const names=Object.keys(p);
+    if(names.length===Object.keys(st).length && names.every(n=>st[n] && st[n].mute===p[n].mute && st[n].solo===p[n].solo && Math.abs(st[n].volume-p[n].volume)<tol)) return k; }
+  return null;
+}
+function updatePresetLit(off){
+  const ready=song && PRESET_KEYS.every(k=>PRESETS[k]), k=(off||!ready)?null:activePreset(st,PRESETS);
+  document.querySelectorAll("[data-preset]").forEach(b=>{ const on=b.dataset.preset===k; b.classList.toggle("lit",on); b.setAttribute("aria-pressed",String(on)); });
+  $("#custom").hidden = off || !ready || k!==null;
+  if(!off && ready) label = k ? document.querySelector(`[data-preset="${k}"]`).textContent : "Custom mix";
+}
+async function loadPresets(){
+  try{ for(const k of PRESET_KEYS) PRESETS[k]=await post("/api/preset",{name:k}); }catch(e){ PRESETS={}; }
+  updatePresetLit();
+}
 function drawParts(){
   const box=$("#parts"); box.innerHTML="";
   song.stems.forEach(n=>{
@@ -243,9 +265,10 @@ function drawParts(){
       <div><input type="range" min="0" max="150" step="5" value="${Math.round(s.volume*100)}" aria-label="Loudness of ${NAMES[n]||n}"><span class="small">${Math.round(s.volume*100)}%</span></div>`;
     const [bm,bs]=d.querySelectorAll("button"); bm.classList.toggle("on",s.mute); bs.classList.toggle("on",s.solo);
     bm.onclick=()=>{s.mute=!s.mute; drawParts();}; bs.onclick=()=>{s.solo=!s.solo; drawParts();};
-    d.querySelector("input").oninput=e=>{s.volume=e.target.value/100; d.querySelector(".small").textContent=e.target.value+"%";};
+    d.querySelector("input").oninput=e=>{s.volume=e.target.value/100; d.querySelector(".small").textContent=e.target.value+"%"; updatePresetLit();};
     box.appendChild(d);
   });
+  updatePresetLit();
 }
 function body(){
   const a=getT("from"), b=getT("to");
@@ -283,14 +306,14 @@ $("#openfolder").onclick=async()=>{ try{ await post("/api/open_folder",{}); }cat
 $("#showfile").onclick=async()=>{ try{ await post("/api/open_folder",{path:lastSaved}); }catch(e){err(e.message);} };
 $("#provider").onchange=e=>{ const on=e.target.value==="replicate"||e.target.value==="lalal"; $("#warn").hidden=!on; $("#warntext").textContent=warning; };
 document.querySelectorAll("[data-preset]").forEach(b=>b.onclick=async()=>{
-  try{ const r=await post("/api/preset",{name:b.dataset.preset}); Object.keys(r).forEach(k=>st[k]=r[k]); label=b.textContent; drawParts(); }catch(e){err(e.message);} });
+  try{ const r=await post("/api/preset",{name:b.dataset.preset}); Object.keys(r).forEach(k=>st[k]=r[k]); drawParts(); }catch(e){err(e.message);} });
 $("#whole").onclick=()=>{ sec=null; setT("from",0); setT("to",song.seconds); mark($("#whole")); };
 $("#tempo").oninput=e=>$("#tempoval").textContent=e.target.value+"%";
 $("#up").onclick=()=>{ if(semis<12){semis++; keytext();} };
 $("#down").onclick=()=>{ if(semis>-12){semis--; keytext();} };
 $("#reset").onclick=()=>{ semis=0; $("#tempo").value=100; $("#tempoval").textContent="100%"; keytext(); };
 $("#listen").onclick=()=>{ try{ const b=body(); run("preview",()=>post("/api/preview",b)); }catch(e){err(e.message);} };
-$("#saveall").onclick=()=>{ try{ const b=bodyAll(); run("export_all",()=>post("/api/export_all",b)); }catch(e){err(e.message);} };
+$("#saveall").onclick=()=>{ try{ const b=bodyAll(); updatePresetLit(true); run("export_all",()=>post("/api/export_all",b)).then(()=>updatePresetLit()); }catch(e){err(e.message);} };
 $("#save").onclick=()=>{ try{ const b=body(); run("export",()=>post("/api/export",b)); }catch(e){err(e.message);} };
 refresh().catch(()=>err("I cannot reach the app. Please start it again."));
 </script>

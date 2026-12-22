@@ -152,8 +152,9 @@ def main():
             if s["state"] != "running":
                 break
             time.sleep(0.3)
-        all_files = sorted(x.name for x in (s["result"] or {"folder": str(folder)}) and Path(s["result"]["folder"]).glob("*.wav"))
+        all_files = sorted(Path(x).name for x in (s["result"] or {}).get("files", []))
         print("make all:", s["state"], s["error"], len(all_files), "files:", all_files)
+        assert all(Path(x).is_file() for x in s["result"]["files"])
         assert s["state"] == "done" and len(all_files) == 8, s
         # MP3 and M4A import: short synthetic clips (never a real song). afconvert cannot write MP3, so the
         # dev venv's lameenc makes it; lameenc is not in the app.
