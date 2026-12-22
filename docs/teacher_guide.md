@@ -23,9 +23,11 @@ Your file appears in Music, then Choir Practice. Click **Show my practice tracks
 - A red box tells you what happened in plain words. Nothing is broken; fix the thing it says and click again.
 - "The song-splitting engine is not installed yet": ask the person who set this up. Until then, only the demo song works.
 - "Your Mac ran out of space": delete old files, then try again. Your open song is not lost.
+- If Choir Practice will not open after an update, go to the page you downloaded it from and download it again.
+- After an update that did not work, the app puts your old version back and tells you: "The update did not work, so I put your old version back."
 
 ## Good to know
 - The voices come out as **one group**. The app cannot pull out just the sopranos or just the tenors from a recording of a whole choir.
 - Splitting is not perfect. You may hear a little of the singers in the "without the singers" track.
-- The app uses the internet once, to get its model. After that nothing leaves your Mac, unless the person who set it up has switched on an online option, and then the app asks you first.
+- The app uses the internet to get its model (once), and about once a day it quietly asks the project's GitHub page if a newer version exists. Nothing about you or your songs is sent. After that nothing leaves your Mac, unless the person who set it up has switched on an online option, and then the app asks you first.
 - Choir Practice is for personal practice use.

@@ -5,7 +5,7 @@ Choir Practice makes practice tracks from a song you own. Drop in an MP3, M4A or
 It is for personal practice use.
 
 ## What is new in 0.1.2
-- New: **Check for updates**. The app can now update itself from this page (it checks quietly about once a day when the internet is on). It checks the download against the checksum before it installs. **Install 0.1.2 by hand one last time**: earlier versions cannot update themselves.
+- New: **Check for updates**. The app can now update itself from this page (it checks quietly about once a day when the internet is on). It checks the download against the checksum before it installs. That check protects against a damaged download. It does not protect against a release that someone tampered with. If a new version will not start, the app puts the old one back. **Install 0.1.2 by hand one last time**: earlier versions cannot update themselves.
 - New: **Make all practice tracks** saves every version of the song, and each part on its own, in one click.
 - Fixed: a song that is 2:29 long no longer gets an end time of 2:30 that the app then refuses. Saved file names no longer end in a stray "- song". The whole song is now always exactly the song, and times on the screen are never later than the real end.
 
