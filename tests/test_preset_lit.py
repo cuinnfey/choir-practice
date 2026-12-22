@@ -71,7 +71,7 @@ class PageMarkup(unittest.TestCase):
     def test_buttons_start_with_aria_pressed_and_lit_style_has_a_check_mark(self):
         for k in KEYS:
             self.assertRegex(HTML, rf'<button data-preset="{k}" aria-pressed="false">')
-        self.assertIn('button[data-preset].lit::before { content:"\\2713 "; }', HTML)
+        self.assertIn('button[data-preset].lit::before { content:"\\2713\\00a0"; }', HTML)
         self.assertIn('setAttribute("aria-pressed"', HTML)
         self.assertIn("Custom mix", HTML)
 

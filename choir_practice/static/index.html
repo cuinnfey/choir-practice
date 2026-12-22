@@ -19,7 +19,7 @@
   button.on { background:var(--accent); color:#fff; }
   /* the preset that matches the mixer: filled, white bold text, thick dark border and a check mark (works without colour) */
   button[data-preset].lit { background:#123f87; color:#fff; font-weight:800; border:5px solid #0b2554; padding:10px 18px; }
-  button[data-preset].lit::before { content:"\2713 "; }
+  button[data-preset].lit::before { content:"\2713\00a0"; }
   button:disabled { opacity:.45; cursor:not-allowed; }
   button:focus-visible, input:focus-visible, select:focus-visible { outline:4px solid #f5a623; outline-offset:2px; }
   input[type=text], select { font:inherit; padding:10px 12px; border:2px solid var(--rim); border-radius:10px; width:100%; }
