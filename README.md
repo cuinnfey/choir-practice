@@ -1,10 +1,41 @@
 # Choir Practice
 
-A small local app that pulls a song apart and makes practice tracks for a choir: **without the singers**, **singers louder**, **one section on repeat**, **slower without changing the key**, and **a different key without changing the speed**. A non-technical teacher uses it in a web page with big buttons. Everything runs on the Mac. Nothing is uploaded unless the owner switches on an online option and the teacher agrees for that song.
+**What it is:** a Mac app that turns a song you own into choir practice tracks: take the singers out, make them louder, repeat one part, go slower without changing the key, or change the key without changing the speed. It runs only on the teacher's own Mac, offline.
+
+**Who it is for:** a choir teacher who is not technical. She downloads one file, double-clicks, drops in a song, waits a few minutes, and gets her tracks in Music, in "Choir Practice". She never opens Terminal.
+
+**How it works:** a small window (Swift) around a local web page, driven by Python and Meta's open HTDemucs model (80 MB, bundled). Packaged as `ChoirPractice.app` and a 260 MB `.dmg` for Apple silicon Macs (macOS 26 or newer). **Intel Macs are not supported.**
+
+**Honest limits**
+- The singers come out as **one blob**. There is **no soprano, alto, tenor, bass split**.
+- Quality was judged by the owner's ear on **two songs only**; both sounded decent. No formal listening test.
+- Speed and memory were measured on a 16 GB MacBook, **not** on an 8 GB Mac mini yet.
+- The app is **ad-hoc signed, not notarized** (no paid Apple account), so first launch needs the "Open Anyway" steps.
+- No MP3 export.
+
+| Doc | What |
+|---|---|
+| [Packaging report](docs/results/packaging_report.md) | sizes, build, tests, what is not tested, first-install checklist |
+| [Install on your Mac mini](docs/INSTALL_ON_MAC.html) | big-print guide for the teacher |
+| [Release notes](docs/release/RELEASE_NOTES_v0.1.0.md), [publish steps](docs/release/PUBLISH.md) | not published yet |
+| [Signing later](docs/SIGNING_LATER.md) | what changes with a US$99/year Apple account |
+| [Third-party notices](THIRD_PARTY_NOTICES.md) | licences of everything inside |
+
+## For the teacher
+Read [Install on your Mac mini](docs/INSTALL_ON_MAC.html) and the [one-page guide](docs/teacher_guide.md). Download the `.dmg` from the GitHub release (once the owner publishes it).
+
+## For developers
+```
+./scripts/build_app.sh            # builds dist/ChoirPractice-0.1.0-arm64.dmg (about 2.5 min; needs Python 3.13, Xcode tools, 25 GB free)
+.venv/bin/python scripts/smoke_app.py build/stage/ChoirPractice.app 30   # needs KEEP_SCRATCH=1 for the build
+PYTHONPATH=. .venv/bin/python -m unittest discover -s tests
+./start.sh                        # run from source in a browser
+```
+Layout: `choir_practice/` (server, separators, mixer, dsp), `packaging/` (window in Swift, engine entry, icon, Info.plist), `scripts/` (build, smoke test, measurements).
 
 ![The app, top of the page](docs/demo/ui_top.png)
 
-**Status: milestone 1.** The whole practice-track workflow works and is tested on synthetic audio. The real splitting model (HTDemucs) was run once on a 30-second synthetic clip. **Musical quality on real songs has not been judged**, because no real song was available. See [the report](docs/results/milestone1_report.md) for every number and every "not run".
+**Status: packaged (0.1.0, not yet published).** The practice-track workflow works, was run on two real songs (the owner judged both decent by ear), and is packaged as a Mac app. See [the milestone 1 report](docs/results/milestone1_report.md) and [the real-song run](docs/results/real_song_run.md) for every number.
 
 ## Try it (about 2 minutes)
 

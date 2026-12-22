@@ -89,6 +89,8 @@ hdiutil create -quiet -volname "Choir Practice" -srcfolder "$B/dmg" -ov -format 
 
 echo "7/7 checksum"
 ( cd "$DIST" && shasum -a 256 "$(basename "$DMG")" > SHA256SUMS.txt )
+cp THIRD_PARTY_NOTICES.md "$DIST/"
+cp docs/INSTALL_ON_MAC.html "$DIST/Install on your Mac mini.html"
 du -sh "$APP" "$DMG"
 echo "build time: $(( $(date +%s) - START )) s"
 if [ -z "${KEEP_SCRATCH:-}" ]; then rm -rf "$B/venv" "$B/pyi" "$B/stage" "$B/dmg" "$B/AppIcon.iconset" "$B/icon.png"; fi

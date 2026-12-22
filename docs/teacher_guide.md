@@ -1,12 +1,11 @@
 # Choir Practice: a one-page guide
 
 ## Start it
-1. Ask the person who set it up to start it. (They open Terminal in the **choir-practice** folder and type `./start.sh`.)
-2. Your web browser opens a page called **Choir Practice**. (If not, type `localhost:8765` in the address bar.)
-3. When you are finished, click the Terminal window and press **Control and C**.
+1. Open **Choir Practice** from your Applications folder. (First time only: follow "Install on your Mac mini".)
+2. A window opens. When you are finished, press **Command and Q**, or click the red dot. Nothing keeps running.
 
 ## Make a practice track
-1. **Choose a song.** Click **Try the demo song** to practise with made-up music. Click **Open my song file** to use your own (WAV, MP3 or M4A). Splitting a song takes a few minutes. Watch the bar at the top.
+1. **Choose a song.** Click **Try the demo song** to practise with made-up music. Drop a song on the blue box, or click **Choose a song from my Mac** to use your own (WAV, MP3 or M4A). Splitting a song takes a few minutes. Watch the bar at the top.
 2. **What do you want to hear?** Click one big button:
    - **Without the singers**: just the band, for the choir to sing along.
    - **Singers louder**: the singers stand out.
