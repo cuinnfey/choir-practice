@@ -8,7 +8,7 @@ It is for personal practice use.
 
 ## What is new since 0.1.0
 - The song-splitting model is no longer inside the app. The first time you split your own song, the app downloads it (about 80 MB, one time) from Hugging Face, the public model site. It shows a progress bar and a Cancel button. If you are offline it says so in plain words.
-- The app is smaller (about 130 MB instead of 206 MB).
+- The app is smaller (about 140 MB instead of 216 MB).
 - The install guide now starts with how to download the app from this page.
 - Notices now say plainly that the model has no licence granted (see "About the model" below).
 
