@@ -1,5 +1,36 @@
 # Choir Practice
 
+A Mac app that turns a song you own into practice tracks for a choir: take the singers out, make them louder, repeat one section, change the speed without changing the key, or change the key without changing the speed. It is made for a choir teacher who is not technical, and it runs only on her own Mac.
+
+```mermaid
+flowchart LR
+  A[Song in<br/>MP3, M4A or WAV] --> B[Split into 4 parts<br/>vocals, drums, bass, other]
+  B --> C[Mixer<br/>volume, loop, key, tempo]
+  C --> D[Export<br/>WAV or M4A to Music]
+```
+
+![The app, top of the page](docs/demo/ui_top.png)
+
+Demo video: coming soon.
+
+## Results (honest, with limits)
+
+| What | Result | Limit |
+|---|---|---|
+| Split time, real songs | 63.6 s for a 241.3 s song, 68.4 s for a 261.9 s song (about 0.26 times the song length) | Owner's MacBook Pro 16 GB, two songs |
+| Peak memory while splitting | 1,998 MB and 1,974 MB | Same machine, same two songs |
+| How it sounds | The owner listened to both songs and said they sound decent | Owner's ear, informal. No listening test |
+| 8 GB Mac mini speed | Not measured | The mini is the target Mac |
+| macOS 13 minimum | Built for macOS 13 | Never run on macOS 13 to 25. Tested only on macOS 26 |
+
+Details: [real song run](docs/results/real_song_run.md), [packaging report](docs/results/packaging_report.md), [minimum macOS report](docs/results/min_macos_report.md).
+
+**Not built yet: sheet music.** The app does not make sheet music or MIDI. It is planned after the first app works on a real Mac mini. The four parts are vocals as one blob, drums, bass and other. There is no soprano, alto, tenor, bass split.
+
+**Licence and the built app.** The code is MIT licensed ([LICENSE](LICENSE)). The built app is shared privately for now, because the licence of the model weights is not confirmed. Licences of everything inside the app are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+More: [known failure cases](docs/failure-cases.md), [next steps](docs/next-steps.md), [demo script](docs/demo-script.md).
+
 **What it is:** a Mac app that turns a song you own into choir practice tracks: take the singers out, make them louder, repeat one part, go slower without changing the key, or change the key without changing the speed. It runs only on the teacher's own Mac. No outside connection was seen in tests; the owner can check this once with Wi-Fi off (see the packaging report).
 
 **Who it is for:** a choir teacher who is not technical. She downloads one file, double-clicks, drops in a song, waits a few minutes, and gets her tracks in Music, in "Choir Practice". She never opens Terminal.
@@ -18,13 +49,13 @@
 | Doc | What |
 |---|---|
 | [Packaging report](docs/results/packaging_report.md) | sizes, build, tests, what is not tested, first-install checklist |
-| [Install on your Mac mini](docs/INSTALL_ON_MAC.html) | big-print guide for the teacher |
+| [Install guide](docs/INSTALL_ON_MAC.html) | big-print guide for the teacher |
 | [Release notes](docs/release/RELEASE_NOTES_v0.1.0.md), [publish steps](docs/release/PUBLISH.md) | not published yet |
 | [Signing later](docs/SIGNING_LATER.md) | what changes with a US$99/year Apple account |
 | [Third-party notices](THIRD_PARTY_NOTICES.md) | licences of everything inside |
 
 ## For the teacher
-Read [Install on your Mac mini](docs/INSTALL_ON_MAC.html) and the [one-page guide](docs/teacher_guide.md). Download the `.dmg` from the GitHub release (once the owner publishes it).
+Read the [install guide](docs/INSTALL_ON_MAC.html) and the [one-page guide](docs/teacher_guide.md). The built app is shared privately for now, because the licence of the model weights is not confirmed. The teacher gets the `.dmg` from the owner.
 
 ## For developers
 ```
@@ -35,9 +66,7 @@ PYTHONPATH=. .venv/bin/python -m unittest discover -s tests
 ```
 Layout: `choir_practice/` (server, separators, mixer, dsp), `packaging/` (window in Swift, engine entry, icon, Info.plist), `scripts/` (build, smoke test, measurements).
 
-![The app, top of the page](docs/demo/ui_top.png)
-
-**Status: packaged (0.1.0, not yet published).** The practice-track workflow works, was run on two real songs (the owner said both sound decent; see Honest limits), and is packaged as a Mac app. See [the milestone 1 report](docs/results/milestone1_report.md) and [the real-song run](docs/results/real_song_run.md) for every number.
+**Status: packaged (0.1.0). The built app is shared privately for now.** The practice-track workflow works, was run on two real songs (the owner said both sound decent; see Honest limits), and is packaged as a Mac app. See [the milestone 1 report](docs/results/milestone1_report.md) and [the real-song run](docs/results/real_song_run.md) for every number.
 
 ## Try it (about 2 minutes)
 
@@ -85,7 +114,7 @@ Source files, all in `choir_practice/`: `separators.py` (interface, mock, HTDemu
 
 ## Real song results
 
-HTDemucs was run on two real songs (private test, **song A** and **song B**; not in the repo). This MacBook (16 GB, CPU only). I cannot listen, so **quality is not judged**. Full numbers and a listening checklist: [real song run](docs/results/real_song_run.md).
+HTDemucs was run on two real songs (private test, **song A** and **song B**; not in the repo). This MacBook (16 GB, CPU only). Quality: the owner listened and said both sound decent (owner's ear, informal). Full numbers and a listening checklist: [real song run](docs/results/real_song_run.md).
 
 | | Song A | Song B |
 |---|---|---|
