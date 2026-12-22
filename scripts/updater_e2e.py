@@ -35,8 +35,12 @@ def sh(*a, **k):
     return subprocess.run(a, check=True, capture_output=True, text=True, **k)
 
 
-def make_copy(dst: Path, version: str):
+def make_copy(dst: Path, version: str, broken=False):
     shutil.copytree(SRC, dst, symlinks=True)
+    if broken:   # signed fine, but the program exits at once: a new version that will not start
+        exe = dst / "Contents" / "MacOS" / "ChoirPractice"
+        exe.write_text("#!/bin/sh\nexit 1\n")
+        exe.chmod(0o755)
     p = dst / "Contents" / "Info.plist"
     d = plistlib.loads(p.read_bytes())
     d["CFBundleShortVersionString"] = d["CFBundleVersion"] = version
@@ -77,7 +81,7 @@ def engine_state(root: Path):
     return None
 
 
-def run_scenario(name: str, good_sum: bool):
+def run_scenario(name: str, good_sum: bool, broken_new=False):
     shutil.rmtree(APPS, ignore_errors=True)
     shutil.rmtree(HOME, ignore_errors=True)
     APPS.mkdir(parents=True)
@@ -87,7 +91,7 @@ def run_scenario(name: str, good_sum: bool):
     srv = TMP / "srv"
     shutil.rmtree(srv, ignore_errors=True)
     (srv / "dmgroot").mkdir(parents=True)
-    make_copy(srv / "dmgroot" / NAME, "0.1.2-test")
+    make_copy(srv / "dmgroot" / NAME, "0.1.2-test", broken=broken_new)
     dmg = srv / "ChoirPractice-0.1.2-test-arm64.dmg"
     sh("/usr/bin/hdiutil", "create", "-quiet", "-volname", "Choir Practice", "-srcfolder", str(srv / "dmgroot"),
        "-format", "UDZO", str(dmg))
@@ -99,7 +103,7 @@ def run_scenario(name: str, good_sum: bool):
     procs.append(srvp.pid)
     print(f"[{name}] fake server pid {srvp.pid}")
     port = srvp.stdout.readline().strip()
-    env = dict(os.environ, HOME=str(HOME), CHOIR_HOME=str(HOME / ".choir"), CHOIR_UPDATE_TEST_AUTO="1",
+    env = dict(os.environ, HOME=str(HOME), CHOIR_HOME=str(HOME / ".choir"), CHOIR_UPDATE_TEST_AUTO="1", CHOIR_SWAP_WAIT="20",
                CHOIR_UPDATE_URL=f"http://127.0.0.1:{port}/releases/latest")
     app = subprocess.Popen([str(installed / "Contents/MacOS/ChoirPractice")], env=env,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -107,7 +111,19 @@ def run_scenario(name: str, good_sum: bool):
     print(f"[{name}] started installed {version_of(installed)} pid {app.pid}")
     backup = APPS / ".Choir Practice.previous.app"
     res = {}
-    if good_sum:
+    if broken_new:
+        res["old_quit"] = wait(lambda: app.poll() is not None, 90, "old app to quit")
+        log = HOME / "Library/Logs/Choir Practice/update.log"
+        res["rolled_back_logged"] = wait(lambda: log.exists() and "old version put back" in log.read_text(), 90, "rollback")
+        res["old_running_again"] = wait(lambda: engine_state(APPS) is not None, 60, "old engine")
+        st = engine_state(APPS)
+        res["engine_reports"] = st and st["update"]["version"]
+        res["installed_version"] = version_of(installed)
+        res["leftover_hidden_files"] = sorted(p.name for p in APPS.iterdir() if p.name != NAME)
+        notice = HOME / "Library/Logs/Choir Practice/rollback_notice.txt"
+        res["notice_file"] = notice.read_text().strip() if notice.exists() else "consumed by the page"
+        res["update_log"] = log.read_text().strip().splitlines() if log.exists() else None
+    elif good_sum:
         res["old_quit"] = wait(lambda: app.poll() is not None, 90, "old app to quit")
         res["swapped_to"] = None
         wait(lambda: installed.is_dir() and version_of(installed) == "0.1.2-test", 30, "new app in place")
@@ -146,7 +162,8 @@ def run_scenario(name: str, good_sum: bool):
 
 
 try:
-    out = {"badsum": run_scenario("badsum", False), "good": run_scenario("good", True)}
+    out = {"badsum": run_scenario("badsum", False), "good": run_scenario("good", True),
+           "badstart": run_scenario("badstart", True, broken_new=True)}
     (TMP.parent / "choir_e2e_result.json").write_text(json.dumps(out, indent=1))
     print("result saved to", TMP.parent / "choir_e2e_result.json")
 finally:
