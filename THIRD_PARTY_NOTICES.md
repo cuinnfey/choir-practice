@@ -1,6 +1,6 @@
 # Third-party notices
 
-Choir Practice (the Mac app) contains the software and model below. Each keeps its own licence.
+Choir Practice (the Mac app) contains the software below and downloads the model below on first use. Each keeps its own licence.
 Full licence texts that the packages provide are copied into the app's `Resources/licenses` folder (one folder per package, including Python's own licence in `python-3.13`) and are available at the project links.
 Versions are the ones in `requirements-build.txt`. Licence names are copied from each package's
 own metadata, not judged by us. **A lawyer has not reviewed this list.**
@@ -9,8 +9,10 @@ own metadata, not judged by us. **A lawyer has not reviewed this list.**
 
 | Item | What it is | Licence | Where from |
 |---|---|---|---|
-| HTDemucs weights (`955717e8.safetensors`, 80 MB) | The trained model that splits a song | The Demucs project (code and its published models) is MIT, copyright Meta Platforms, Inc. and affiliates. The Hugging Face page for these weights names no separate licence. **Owner: confirm before sharing widely.** | https://huggingface.co/adefossez/HTDemucs |
-| demucs 4.1.0 | The code that runs the model | MIT | https://github.com/adefossez/demucs |
+| HTDemucs weights (`955717e8.safetensors`, 80 MB) | NO LICENCE IS GRANTED for these weights. The Demucs README says: "The license of the weights is not clear: MusDB contains some data that were only usable for research purpose. I sadly cannot help granting a license". The weights were trained on MUSDB18-HQ (academic use only) plus 800 songs of Meta's own data. They are **not inside the app**: the user's Mac downloads them from Hugging Face on first use, for personal and research use only. We make no claim that they are free for commercial use. | https://huggingface.co/adefossez/HTDemucs ; https://github.com/adefossez/demucs#license |
+| demucs 4.1.0 | The code that runs the model. "Copyright (c) Meta Platforms, Inc. and affiliates." MIT licence; full text in `Resources/licenses/demucs`. | MIT | https://github.com/adefossez/demucs |
+
+Demucs, HTDemucs and MUSDB18 are the work of their authors (Meta Platforms, Inc. and affiliates; Alexandre Defossez and co-authors; the SigSep MUSDB18 team). This app is not made or endorsed by them. Choir Practice is for personal practice use.
 
 ## Libraries inside the app
 

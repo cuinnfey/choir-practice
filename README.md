@@ -27,11 +27,11 @@ Details: [real song run](docs/results/real_song_run.md), [packaging report](docs
 
 **Not built yet: sheet music.** The app does not make sheet music or MIDI. It is planned after the first app works on a real Mac mini. The four parts are vocals as one blob, drums, bass and other. There is no soprano, alto, tenor, bass split.
 
-**Licence and the built app.** The code is MIT licensed ([LICENSE](LICENSE)). The built app is shared privately for now, because the licence of the model weights is not confirmed. Licences of everything inside the app are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+**Licence and the built app.** The code is MIT licensed ([LICENSE](LICENSE)). The model weights are not in the app and not in this repo: the user's Mac downloads them from Hugging Face on first use. They have no licence granted, so the app is for personal practice use only. Licences of everything inside the app are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 More: [known failure cases](docs/failure-cases.md), [next steps](docs/next-steps.md), [demo script](docs/demo-script.md).
 
-**What it is:** a Mac app that turns a song you own into choir practice tracks: take the singers out, make them louder, repeat one part, go slower without changing the key, or change the key without changing the speed. It runs only on the teacher's own Mac. No outside connection was seen in tests; the owner can check this once with Wi-Fi off (see the packaging report).
+**What it is:** a Mac app that turns a song you own into choir practice tracks: take the singers out, make them louder, repeat one part, go slower without changing the key, or change the key without changing the speed. It runs on the teacher's own Mac. It needs the internet once, for the model download (about 80 MB, first use only); after that it works without the internet. No other outside connection was seen in tests. It is for personal practice use.
 
 **Who it is for:** a choir teacher who is not technical. She downloads one file, double-clicks, drops in a song, waits a few minutes, and gets her tracks in Music, in "Choir Practice". She never opens Terminal.
 
@@ -50,23 +50,23 @@ More: [known failure cases](docs/failure-cases.md), [next steps](docs/next-steps
 |---|---|
 | [Packaging report](docs/results/packaging_report.md) | sizes, build, tests, what is not tested, first-install checklist |
 | [Install guide](docs/INSTALL_ON_MAC.html) | big-print guide for the teacher |
-| [Release notes](docs/release/RELEASE_NOTES_v0.1.0.md), [publish steps](docs/release/PUBLISH.md) | not published yet |
+| [Release notes](docs/release/RELEASE_NOTES_v0.1.1.md), [publish steps](docs/release/PUBLISH.md) | not published yet |
 | [Signing later](docs/SIGNING_LATER.md) | what changes with a US$99/year Apple account |
 | [Third-party notices](THIRD_PARTY_NOTICES.md) | licences of everything inside |
 
 ## For the teacher
-Read the [install guide](docs/INSTALL_ON_MAC.html) and the [one-page guide](docs/teacher_guide.md). The built app is shared privately for now, because the licence of the model weights is not confirmed. The teacher gets the `.dmg` from the owner.
+Read the [install guide](docs/INSTALL_ON_MAC.html) and the [one-page guide](docs/teacher_guide.md). The teacher downloads the `.dmg` from the project's GitHub release page (the guide's Part 0 shows how). The app needs the internet once, for the model download. It is for personal practice use.
 
 ## For developers
 ```
-./scripts/build_app.sh            # builds dist/ChoirPractice-0.1.0-arm64.dmg (about 2.5 min; needs Python 3.13, Xcode tools, 25 GB free)
+./scripts/build_app.sh            # builds dist/ChoirPractice-<VERSION>-arm64.dmg (set VERSION=0.1.1; the weights are not bundled) (about 2.5 min; needs Python 3.13, Xcode tools, 25 GB free)
 .venv/bin/python scripts/smoke_app.py build/stage/ChoirPractice.app 30   # needs KEEP_SCRATCH=1 for the build
 PYTHONPATH=. .venv/bin/python -m unittest discover -s tests
 ./start.sh                        # run from source in a browser
 ```
 Layout: `choir_practice/` (server, separators, mixer, dsp), `packaging/` (window in Swift, engine entry, icon, Info.plist), `scripts/` (build, smoke test, measurements).
 
-**Status: packaged (0.1.0). The built app is shared privately for now.** The practice-track workflow works, was run on two real songs (the owner said both sound decent; see Honest limits), and is packaged as a Mac app. See [the milestone 1 report](docs/results/milestone1_report.md) and [the real-song run](docs/results/real_song_run.md) for every number.
+**Status: packaged (0.1.1, prepared; not published until the owner runs the lines in docs/release/PUBLISH.md).** The practice-track workflow works, was run on two real songs (the owner said both sound decent; see Honest limits), and is packaged as a Mac app. See [the milestone 1 report](docs/results/milestone1_report.md) and [the real-song run](docs/results/real_song_run.md) for every number.
 
 ## Try it (about 2 minutes)
 
@@ -157,4 +157,4 @@ Section end before start, too short, past the end of the song; key or speed out 
 4. Only if wanted: switch on one online provider with a tiny spend cap, then measure it.
 5. Later stretch: transcription with confidence labels.
 
-The code in this repo is MIT licensed (see [LICENSE](LICENSE)). The model weights are **not** in this repository; they are only inside the built app. Their licence is **not yet confirmed**, so the built app is shared privately until it is.
+The code in this repo is MIT licensed (see [LICENSE](LICENSE)). The model weights are **not** in this repository and **not** in the app. The app downloads them from Hugging Face on first use. No licence is granted for them (the Demucs README says it is "not clear"), so use the app for personal practice only. Not made or endorsed by the Demucs authors.

@@ -10,7 +10,7 @@ Copied from the README and `docs/results/`. Nothing here is new.
 - MP3 and M4A import were tested only with generated 12 s clips.
 - Not tested: Cancel timing in the window, drag and drop onto the window, the real Gatekeeper dialogs.
 - The app is ad-hoc signed and not notarized, so first launch needs the "Open Anyway" steps.
-- A true "no network" sandbox test was not possible. Sampled runs saw no outside connection.
+- The app uses the network only for the one-time model download. The first-run download was tested on the developer's Mac only; a slow or flaky connection was simulated with fakes, not a real bad network.
 - No MP3 export.
 - The online separator adapters (Replicate, LALAL.AI) were never called.
 

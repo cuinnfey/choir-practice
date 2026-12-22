@@ -5,7 +5,8 @@
 2. A window opens. While it works, do not close the window: the app asks you first. When you are finished, press **Command and Q**, or click the red dot. Nothing keeps running.
 
 ## Make a practice track
-1. **Choose a song.** Click **Try the demo song** to practise with made-up music. Drop a song on the box with the dotted line, or click **Choose a song from my Mac** to use your own (WAV, MP3 or M4A). Splitting a song takes a few minutes. Watch the bar at the top.
+1. **The first time you use your own song,** the app gets its song-splitting model from the internet (about 80 MB, a minute or two). It says so on the screen. After that it works without the internet.
+2. **Choose a song.** Click **Try the demo song** to practise with made-up music. Drop a song on the box with the dotted line, or click **Choose a song from my Mac** to use your own (WAV, MP3 or M4A). Splitting a song takes a few minutes. Watch the bar at the top.
 2. **What do you want to hear?** Click one big button:
    - **Without the singers**: just the band, for the choir to sing along.
    - **Singers louder**: the singers stand out.
@@ -26,4 +27,5 @@ Your file appears in Music, then Choir Practice. Click **Show my practice tracks
 ## Good to know
 - The voices come out as **one group**. The app cannot pull out just the sopranos or just the tenors from a recording of a whole choir.
 - Splitting is not perfect. You may hear a little of the singers in the "without the singers" track.
-- Nothing leaves your Mac unless the person who set it up has switched on an online option, and then the app asks you first.
+- The app uses the internet once, to get its model. After that nothing leaves your Mac, unless the person who set it up has switched on an online option, and then the app asks you first.
+- Choir Practice is for personal practice use.
