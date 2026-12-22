@@ -57,6 +57,9 @@
     <button class="primary" id="gotit">Got it</button>
   </div>
 
+  <div id="upd" class="note" hidden role="status"><p id="updmsg"></p>
+    <button class="primary" id="updyes">Update</button> <button id="updno">Not now</button></div>
+
   <div id="bar" aria-live="polite"><span id="status">Ready.</span> <span id="eta"></span>
     <div id="prog"><i></i></div>
     <button id="cancel" hidden>Cancel</button></div>
@@ -127,6 +130,7 @@
     <button id="showfile" hidden>Show the saved file</button>
     <p class="small">The file name says what is in it, for example "Song - Without the singers - 80% speed - +2 steps".</p>
   </section>
+  <p class="small" id="verline" hidden>Choir Practice <span id="ver"></span> <button id="updcheck">Check for updates</button></p>
 </main>
 <script>
 const $ = s => document.querySelector(s);
@@ -183,10 +187,29 @@ async function run(kind, start){
 function finished(kind,j){
   if(kind==="open" && song && song.notice) ok(song.notice);
   if(kind==="preview"){ $("#player").src=j.result.url+"?t="+Date.now(); $("#player").play().catch(()=>{}); }
+  if(kind==="update"){ ok("The new version is ready. Choir Practice will close and open again by itself."); restartForUpdate(); }
   if(kind==="export"){ ok("Saved! Your file is here:\n"+j.result.path); lastSaved=j.result.path; $("#showfile").hidden=false; }
 }
+let upd=null;
+async function checkUpdate(auto){
+  try{ const r=await post("/api/update/check",{auto});
+    if(r.available){ upd=r; $("#updmsg").textContent="A new version is ready. Update now?"+(r.elsewhere?" (Choir Practice is in the folder "+r.folder+". I will update it there.)":""); $("#upd").hidden=false; }
+    else if(!auto){ ok("You have the newest version ("+r.current+"). Nothing to do."); }
+  }catch(e){ if(!auto) err(e.message); }
+}
+function restartForUpdate(){
+  const h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.choir;
+  if(h) h.postMessage("install"); else err("The new version is ready. Please close Choir Practice and open it again.");
+}
+$("#updcheck").onclick=()=>{ err(""); ok(""); checkUpdate(false); };
+$("#updno").onclick=()=>{ $("#upd").hidden=true; };
+$("#updyes").onclick=()=>{ $("#upd").hidden=true; run("update",()=>post("/api/update/download")); };
+// Used only by the automatic test (window program with CHOIR_UPDATE_TEST_AUTO=1): check, press Update.
+async function autoUpdateTest(){ await checkUpdate(false); if(!$("#upd").hidden) $("#updyes").click(); }
 async function refresh(s){
   s = s || await (await fetch("/api/state")).json();
+  if(s.update && s.update.enabled && $("#verline").hidden){ $("#ver").textContent=s.update.version; $("#verline").hidden=false;
+    setTimeout(()=>checkUpdate(true), 4000); }
   cloudOn = s.cloud.enabled; warning = s.cloud.warning;
   const sel=$("#provider"); if(!sel.options.length){
     s.providers.filter(p=>!p.online||s.cloud.enabled).forEach(p=>sel.add(new Option(p.label,p.id)));

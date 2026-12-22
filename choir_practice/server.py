@@ -21,6 +21,7 @@ from .config import Settings
 from .export import describe, export_mix, preset, unique_path, _safe
 from .guard import CLOUD_WARNING, separate_song
 from .mixer import settings_from_dict
+from . import updater
 from .synth import TRUTH_SUFFIX, make_demo_song
 
 STATIC = Path(__file__).parent / "static"
@@ -103,6 +104,9 @@ class App:
         self.job = Job()
         self.proj = settings.home / "project"
         self.preview_n = 0
+        self.app_version = os.environ.get("CHOIR_APP_VERSION", "")      # set by the window program
+        self.app_path = Path(os.environ["CHOIR_APP_PATH"]) if os.environ.get("CHOIR_APP_PATH") else None
+        self._update_info = None
 
     # ---- project state
     def meta(self):
@@ -128,7 +132,28 @@ class App:
                       "warning": CLOUD_WARNING},
             "default_folder": str(Path.home() / "Music" / "Choir Practice"),
             "first_run": not (self.settings.home / "welcomed").exists(),
+            "update": {"enabled": bool(self.app_version and self.app_path), "version": self.app_version,
+                       "folder": str(self.app_path.parent) if self.app_path else ""},
         }
+
+    # ---- updates (the window program does the swap; see updater.py)
+    def update_check(self, auto=False):
+        if not (self.app_version and self.app_path):
+            raise ChoirError("Updates only work in the installed app.")
+        out = updater.check(self.app_version, state_file=self.settings.home / "update_check.json", auto=auto)
+        self._update_info = out if out.get("available") else None
+        out = {k: v for k, v in out.items() if not k.endswith("_url")}
+        out["elsewhere"] = out.get("available", False) and str(self.app_path.parent) != "/Applications"
+        out["folder"] = str(self.app_path.parent)
+        return out
+
+    def update_download(self):
+        info = getattr(self, "_update_info", None)
+        if not info:
+            raise ChoirError("Please check for updates first.")
+        updater.check_can_install(self.app_path)
+        self.job.start("update", lambda prog: updater.stage(
+            info, self.app_path, self.settings.home / "update", prog))
 
     def welcomed(self):
         (self.settings.home / "welcomed").write_text("1")
@@ -353,6 +378,10 @@ def make_handler(app: App):
                     return self._err("I did not understand that request.")
                 if u.path == "/api/demo":
                     app.open_demo()
+                elif u.path == "/api/update/check":
+                    return self._json(app.update_check(bool(body.get("auto"))))
+                elif u.path == "/api/update/download":
+                    app.update_download()
                 elif u.path == "/api/cancel":
                     app.job.cancel()
                 elif u.path == "/api/welcomed":

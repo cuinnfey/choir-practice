@@ -86,6 +86,7 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns "$B/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
 cp THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
+cp packaging/update_swap.sh "$APP/Contents/Resources/update_swap.sh"
 # licence texts each package ships (dist-info/licenses or a LICENSE file)
 mkdir -p "$APP/Contents/Resources/licenses"
 for d in "$B"/venv/lib/python3.13/site-packages/*.dist-info; do

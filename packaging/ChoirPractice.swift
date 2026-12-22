@@ -4,7 +4,7 @@
 import Cocoa
 import WebKit
 
-final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate {
+final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler {
     var window: NSWindow!
     var web: WKWebView!
     var engine: Process?
@@ -12,6 +12,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
 
     func applicationDidFinishLaunching(_ n: Notification) {
         let cfg = WKWebViewConfiguration()
+        cfg.userContentController.add(self, name: "choir")   // the page asks us to install a downloaded update
         web = WKWebView(frame: .zero, configuration: cfg)
         web.uiDelegate = self
         web.navigationDelegate = self
@@ -51,7 +52,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         let p = Process()
         p.executableURL = URL(fileURLWithPath: res + "/engine/choir-engine")
         p.arguments = ["--port", "0", "--watch-parent"]
-        p.environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8"]
+        var env = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8",
+                   "CHOIR_APP_VERSION": (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "",
+                   "CHOIR_APP_PATH": Bundle.main.bundlePath]
+        // Settings that exist only for tests (docs/results/updater_report.md); unset in normal use.
+        for k in ["CHOIR_HOME", "CHOIR_UPDATE_URL"] { if let v = ProcessInfo.processInfo.environment[k] { env[k] = v } }
+        p.environment = env
         let out = Pipe()
         p.standardOutput = out
         p.standardError = openLog()
@@ -65,6 +71,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
                 DispatchQueue.main.async {
                     self.port = n
                     self.web.load(URLRequest(url: URL(string: "http://127.0.0.1:\(n)/")!))
+                    self.removeOldBackup()
                 }
             }
         }
@@ -88,6 +95,45 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
             }
         }
     }
+
+    // The new version has started once: the old app that the updater kept as a backup is no longer needed.
+    func removeOldBackup() {
+        let inst = Bundle.main.bundleURL
+        let bak = inst.deletingLastPathComponent().appendingPathComponent(".\(inst.deletingPathExtension().lastPathComponent).previous.app")
+        try? FileManager.default.removeItem(at: bak)
+    }
+
+    // The page says "install": run the swap script (a copy in a temp folder, because the app is about to be replaced), then quit.
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+        guard m.name == "choir", (m.body as? String) == "install", let host = m.frameInfo.request.url?.host, host == "127.0.0.1" else { return }
+        let inst = Bundle.main.bundleURL
+        let staged = inst.deletingLastPathComponent().appendingPathComponent(".\(inst.deletingPathExtension().lastPathComponent).update.app")
+        let script = Bundle.main.resourceURL!.appendingPathComponent("update_swap.sh")
+        let tmp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("choir-update-swap-\(getpid()).sh")
+        try? FileManager.default.removeItem(at: tmp)
+        guard FileManager.default.fileExists(atPath: staged.path),
+              (try? FileManager.default.copyItem(at: script, to: tmp)) != nil else {
+            let a = NSAlert(); a.messageText = "I could not install the update."
+            a.informativeText = "Nothing was changed. Please try again later."; a.runModal(); return
+        }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = [tmp.path, String(getpid()), inst.path, staged.path]
+        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return }
+        confirmedQuit = true
+        NSApp.terminate(nil)
+    }
+
+    // Test only (CHOIR_UPDATE_TEST_AUTO=1): once the page has loaded, run the page's own check-and-update code.
+    func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
+        if ProcessInfo.processInfo.environment["CHOIR_UPDATE_TEST_AUTO"] == "1", port != 0, !autoStarted,
+           w.url?.host == "127.0.0.1" {
+            autoStarted = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { w.evaluateJavaScript("autoUpdateTest()", completionHandler: nil) }
+        }
+    }
+    var autoStarted = false
 
     // Engine messages go to ~/Library/Logs/Choir Practice/engine.log (kept small: the old one is renamed at 1 MB)
     func openLog() -> Any {
