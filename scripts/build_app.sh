@@ -8,7 +8,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
-VERSION=${VERSION:-0.1.1}
+VERSION=${VERSION:-0.1.2}
 # Python: the standalone build from python-build-standalone (via uv, 23 MB download, every file built for
 # macOS 11). Homebrew's Python is built for the macOS it was made on (26), which would set the app's minimum.
 MIN_MACOS=${MIN_MACOS:-13.0}          # the version the app is BUILT FOR (see docs/results/min_macos_report.md)

@@ -50,7 +50,7 @@ More: [known failure cases](docs/failure-cases.md), [next steps](docs/next-steps
 |---|---|
 | [Packaging report](docs/results/packaging_report.md) | sizes, build, tests, what is not tested, first-install checklist |
 | [Install guide](docs/INSTALL_ON_MAC.html) | big-print guide for the teacher |
-| [Release notes](docs/release/RELEASE_NOTES_v0.1.1.md), [publish steps](docs/release/PUBLISH.md) | not published yet |
+| [Release notes](docs/release/RELEASE_NOTES_v0.1.2.md), [publish steps](docs/release/PUBLISH.md) | not published yet |
 | [Signing later](docs/SIGNING_LATER.md) | what changes with a US$99/year Apple account |
 | [Third-party notices](THIRD_PARTY_NOTICES.md) | licences of everything inside |
 
@@ -59,14 +59,14 @@ Read the [install guide](docs/INSTALL_ON_MAC.html) and the [one-page guide](docs
 
 ## For developers
 ```
-./scripts/build_app.sh            # builds dist/ChoirPractice-<VERSION>-arm64.dmg (set VERSION=0.1.1; the weights are not bundled) (about 2.5 min; needs Python 3.13, Xcode tools, 25 GB free)
+./scripts/build_app.sh            # builds dist/ChoirPractice-<VERSION>-arm64.dmg (set VERSION=0.1.2; the weights are not bundled) (about 2.5 min; needs Python 3.13, Xcode tools, 25 GB free)
 .venv/bin/python scripts/smoke_app.py build/stage/ChoirPractice.app 30   # needs KEEP_SCRATCH=1 for the build
 PYTHONPATH=. .venv/bin/python -m unittest discover -s tests
 ./start.sh                        # run from source in a browser
 ```
 Layout: `choir_practice/` (server, separators, mixer, dsp), `packaging/` (window in Swift, engine entry, icon, Info.plist), `scripts/` (build, smoke test, measurements).
 
-**Status: packaged (0.1.1, prepared; not published until the owner runs the lines in docs/release/PUBLISH.md).** The practice-track workflow works, was run on two real songs (the owner said both sound decent; see Honest limits), and is packaged as a Mac app. See [the milestone 1 report](docs/results/milestone1_report.md) and [the real-song run](docs/results/real_song_run.md) for every number.
+**Status: packaged (0.1.2, prepared; not published until the owner runs the lines in docs/release/PUBLISH.md).** The practice-track workflow works, was run on two real songs (the owner said both sound decent; see Honest limits), and is packaged as a Mac app. See [the milestone 1 report](docs/results/milestone1_report.md) and [the real-song run](docs/results/real_song_run.md) for every number.
 
 ## Try it (about 2 minutes)
 
