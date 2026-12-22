@@ -126,8 +126,10 @@
     <div class="pair" style="margin-top:8px"><label for="fmt">File type</label>
       <select id="fmt" style="max-width:300px"><option value="wav">WAV (best quality, big file)</option><option value="m4a">M4A (smaller file)</option></select></div>
     <button class="primary" id="save">Save practice track</button>
+    <button id="saveall">Make all practice tracks</button>
     <button id="openfolder">Show my practice tracks in Finder</button>
     <button id="showfile" hidden>Show the saved file</button>
+    <p class="small">"Make all practice tracks" saves every version of the song (without the singers, singers louder, only the singers, everything, and each part on its own) into a folder named after the song. It uses your speed, key and part of the song only if you changed them.</p>
     <p class="small">The file name says what is in it, for example "Song - Without the singers - 80% speed - +2 steps".</p>
   </section>
   <p class="small" id="verline" hidden>Choir Practice <span id="ver"></span> <button id="updcheck">Check for updates</button></p>
@@ -188,7 +190,8 @@ function finished(kind,j){
   if(kind==="open" && song && song.notice) ok(song.notice);
   if(kind==="preview"){ $("#player").src=j.result.url+"?t="+Date.now(); $("#player").play().catch(()=>{}); }
   if(kind==="update"){ ok("The new version is ready. Choir Practice will close and open again by itself."); restartForUpdate(); }
-  if(kind==="export"){ ok("Saved! Your file is here:\n"+j.result.path); lastSaved=j.result.path; $("#showfile").hidden=false; }
+  if(kind==="export_all"){ const r=j.result; ok("Saved "+r.count+" files in this folder:\n"+r.folder); lastSaved=r.folder; $("#showfile").textContent="Show in Finder"; $("#showfile").hidden=false; }
+  if(kind==="export"){ ok("Saved! Your file is here:\n"+j.result.path); lastSaved=j.result.path; $("#showfile").textContent="Show the saved file"; $("#showfile").hidden=false; }
 }
 let upd=null;
 async function checkUpdate(auto){
@@ -250,6 +253,12 @@ function body(){
   return {stems:st,start:a,end:b,semitones:semis,tempo:$("#tempo").value/100,label,section_name:sec||"",
           format:$("#fmt").value};
 }
+// Only what the teacher changed is sent: otherwise every file is the plain whole song.
+function bodyAll(){
+  const b=body(), whole=getT("from")===0 && song && Math.abs(getT("to")-song.seconds)<0.001;
+  if(whole){ b.start=0; b.end=null; b.section_name=""; }
+  b.label=""; return b;
+}
 function keytext(){ $("#keyval").textContent = semis===0?"same":(semis>0?"+":"")+semis; }
 
 $("#demo").onclick=()=>run("open",()=>post("/api/demo"));
@@ -281,6 +290,7 @@ $("#up").onclick=()=>{ if(semis<12){semis++; keytext();} };
 $("#down").onclick=()=>{ if(semis>-12){semis--; keytext();} };
 $("#reset").onclick=()=>{ semis=0; $("#tempo").value=100; $("#tempoval").textContent="100%"; keytext(); };
 $("#listen").onclick=()=>{ try{ const b=body(); run("preview",()=>post("/api/preview",b)); }catch(e){err(e.message);} };
+$("#saveall").onclick=()=>{ try{ const b=bodyAll(); run("export_all",()=>post("/api/export_all",b)); }catch(e){err(e.message);} };
 $("#save").onclick=()=>{ try{ const b=body(); run("export",()=>post("/api/export",b)); }catch(e){err(e.message);} };
 refresh().catch(()=>err("I cannot reach the app. Please start it again."));
 </script>

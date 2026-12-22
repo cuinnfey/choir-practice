@@ -149,3 +149,51 @@ def describe(label: str, semitones: float, tempo: float, section: str | None) ->
     if abs(semitones) > 1e-9:
         bits.append(f"{semitones:+g} steps")
     return " - ".join(bits)
+
+
+# ---- "Make all practice tracks": one file per preset, then one per separate part
+PRESET_LABELS = (("backing", "Without the singers"), ("singers_forward", "Singers louder"),
+                 ("only_singers", "Only the singers"), ("everything", "Everything"))
+PART_LABELS = {"vocals": "Part - Singers", "drums": "Part - Drums", "bass": "Part - Bass",
+               "other": "Part - Other instruments"}
+
+
+def plan_all(stems) -> list:
+    """[(label, settings)] for every file 'Make all practice tracks' writes. Presets that need a part
+    the song does not have are skipped; each separate part is that part alone."""
+    out = []
+    for key, label in PRESET_LABELS:
+        if key in ("backing", "only_singers", "singers_forward") and "vocals" not in stems:
+            continue
+        out.append((label, preset(key, stems)))
+    for n in stems:
+        s = preset("everything", stems)
+        s[n].solo = True
+        out.append((PART_LABELS.get(n, "Part - " + _safe(n).capitalize()), s))
+    return out
+
+
+def export_all(stem_paths: Dict[str, str], song_name: str, folder: Path, start_s: float = 0.0,
+               end_s: float | None = None, semitones: float = 0.0, tempo: float = 1.0, fmt: str = "wav",
+               section: str | None = None, scratch: Path | None = None, progress=None) -> dict:
+    """Write every version of the song into folder/<song name>/, one file at a time. Files already there are
+    never replaced (' (2)' is added). If `progress` raises (Cancel) or anything fails, the file being written is
+    deleted by export_mix, files finished before stay, and the exception carries `.saved` (their paths)."""
+    prog = progress or (lambda f, msg="": None)
+    plan = plan_all(list(stem_paths))
+    target = Path(folder) / (_safe(song_name)[:60])
+    target.mkdir(parents=True, exist_ok=True)
+    saved = []
+    try:
+        for i, (label, st) in enumerate(plan):
+            name = _safe(f"{song_name} - {describe(label, semitones, tempo, section)}")
+            out = unique_path(target, name, "." + fmt)
+            msg = f"Saving {i + 1} of {len(plan)}"
+            prog(i / len(plan), msg)
+            export_mix(stem_paths, st, out, start_s, end_s, semitones, tempo, fmt, scratch=scratch,
+                       progress=lambda f, m="", i=i, msg=msg: prog((i + min(f, 1.0)) / len(plan), msg))
+            saved.append(str(out))
+    except BaseException as e:
+        e.saved = saved
+        raise
+    return {"folder": str(target), "files": saved, "count": len(saved)}

@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .audio import SR, ChoirError, WavReader, import_audio
 from .config import Settings
-from .export import describe, export_mix, preset, unique_path, _safe
+from .export import describe, export_all, export_mix, preset, unique_path, _safe
 from .guard import CLOUD_WARNING, separate_song
 from .mixer import settings_from_dict
 from . import updater
@@ -274,7 +274,7 @@ class App:
         if not m:
             raise ChoirError("Please open a song first.")
         label = _safe(str(body.get("label") or "practice"))[:40]
-        sec = _safe(str(body.get("section_name") or ""))[:30] or None
+        sec = _safe(str(body["section_name"]))[:30] if body.get("section_name") else None   # _safe("") would give "song"
         semis, tempo = float(body.get("semitones", 0) or 0), float(body.get("tempo", 1) or 1)
         name = _safe(f"{m['name']} - {describe(label, semis, tempo, sec)}")
 
@@ -283,6 +283,32 @@ class App:
             self._render(body, out, prog, fmt)
             return {"path": str(out), "folder": str(folder)}
         self.job.start("export", work)
+
+    def export_everything(self, body):
+        folder = Path(str(body.get("folder", "")).strip() or (Path.home() / "Music" / "Choir Practice")).expanduser()
+        try:
+            folder = folder.resolve()
+            folder.relative_to(Path.home().resolve())
+        except (ValueError, OSError):
+            raise ChoirError("Please pick a folder inside your own home folder (for example Music).")
+        m = self.meta()
+        if not m:
+            raise ChoirError("Please open a song first.")
+        paths = self.stem_paths()
+        fmt = body.get("format", "wav")
+        end = None if body.get("end") in (None, "", 0) else float(body["end"])
+        start, semis, tempo = float(body.get("start", 0) or 0), float(body.get("semitones", 0) or 0), float(body.get("tempo", 1) or 1)
+        sec = _safe(str(body["section_name"]))[:30] if body.get("section_name") else None   # _safe("") would give "song"
+
+        def work(prog):
+            try:
+                return export_all(paths, m["name"], folder, start, end, semis, tempo, fmt, sec,
+                                  scratch=self.settings.home, progress=prog)
+            except Cancelled as e:
+                n = len(getattr(e, "saved", []))
+                raise Cancelled("Stopped. The file being made was deleted." +
+                                (f" {n} finished file{'s were' if n != 1 else ' was'} kept." if n else " Nothing was saved."))
+        self.job.start("export_all", work)
 
     def preview_file(self, name):
         if not re.fullmatch(r"listen-\d+\.wav", name):
@@ -390,6 +416,8 @@ def make_handler(app: App):
                     app.open_folder(body.get("path"))
                 elif u.path == "/api/preview":
                     app.preview(body)
+                elif u.path == "/api/export_all":
+                    app.export_everything(body)
                 elif u.path == "/api/export":
                     app.export(body)
                 elif u.path == "/api/preset":

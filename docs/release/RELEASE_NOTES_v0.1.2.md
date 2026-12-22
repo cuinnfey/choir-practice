@@ -6,7 +6,8 @@ It is for personal practice use.
 
 ## What is new in 0.1.2
 - New: **Check for updates**. The app can now update itself from this page (it checks quietly about once a day when the internet is on). It checks the download against the checksum before it installs. **Install 0.1.2 by hand one last time**: earlier versions cannot update themselves.
-- Fixed: a song that is 2:29 long no longer gets an end time of 2:30 that the app then refuses. The whole song is now always exactly the song, and times on the screen are never later than the real end.
+- New: **Make all practice tracks** saves every version of the song, and each part on its own, in one click.
+- Fixed: a song that is 2:29 long no longer gets an end time of 2:30 that the app then refuses. Saved file names no longer end in a stray "- song". The whole song is now always exactly the song, and times on the screen are never later than the real end.
 
 Also since 0.1.0: the song-splitting model is no longer inside the app (it downloads once, about 80 MB, from Hugging Face), and the app is smaller (about 140 MB instead of 216 MB).
 
