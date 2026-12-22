@@ -1,0 +1,44 @@
+{
+  "machine": "macOS-26.3-arm64-arm-64bit",
+  "python": "3.9.6",
+  "numpy": "2.0.2",
+  "song_seconds": 240.0,
+  "rows": [
+    {
+      "step": "python + numpy loaded",
+      "seconds": 0.0,
+      "peak_mb_so_far": 24.8,
+      "disk_mb": null
+    },
+    {
+      "step": "make synthetic song + true parts",
+      "seconds": 2.0,
+      "peak_mb_so_far": 115.1,
+      "disk_mb": 211.7
+    },
+    {
+      "step": "mock split into 4 stems",
+      "seconds": 0.3,
+      "peak_mb_so_far": 115.1,
+      "disk_mb": 169.3
+    },
+    {
+      "step": "export backing track, whole song",
+      "seconds": 0.2,
+      "peak_mb_so_far": 115.1,
+      "disk_mb": 42.3
+    },
+    {
+      "step": "export backing, +2 steps, 80% speed, whole song",
+      "seconds": 7.0,
+      "peak_mb_so_far": 336.9,
+      "disk_mb": 52.9
+    },
+    {
+      "step": "export a 30 s loop, -3 steps, 60% speed",
+      "seconds": 0.8,
+      "peak_mb_so_far": 380.7,
+      "disk_mb": 8.8
+    }
+  ]
+}

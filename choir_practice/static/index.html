@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Choir Practice</title>
+<style>
+  :root { --ink:#1d2433; --soft:#5b6578; --bg:#f6f4ef; --card:#fff; --accent:#1f5fbf; --ok:#1a7f4b; --bad:#b3261e; --rim:#d8d3c7; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:20px/1.45 -apple-system, "Helvetica Neue", Arial, sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width:880px; margin:0 auto; padding:24px 16px 80px; }
+  h1 { font-size:34px; margin:8px 0 4px; }
+  h2 { font-size:24px; margin:0 0 12px; }
+  .lead { color:var(--soft); margin:0 0 20px; }
+  section { background:var(--card); border:2px solid var(--rim); border-radius:16px; padding:20px; margin:16px 0; }
+  button { font:inherit; font-weight:600; padding:14px 22px; margin:4px 6px 4px 0; border-radius:12px; border:2px solid var(--accent);
+           background:#fff; color:var(--accent); cursor:pointer; min-height:52px; }
+  button.primary { background:var(--accent); color:#fff; }
+  button.on { background:var(--accent); color:#fff; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline:4px solid #f5a623; outline-offset:2px; }
+  input[type=text], select { font:inherit; padding:10px 12px; border:2px solid var(--rim); border-radius:10px; width:100%; }
+  input[type=range] { width:100%; height:36px; }
+  .row { display:grid; grid-template-columns: 1.3fr auto auto 1.2fr; gap:10px; align-items:center; padding:10px 0; border-top:1px solid var(--rim); }
+  .row:first-of-type { border-top:0; }
+  .name { font-weight:700; }
+  .pair { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  .pair label { min-width:90px; color:var(--soft); }
+  .big { font-size:28px; font-weight:700; min-width:5ch; text-align:center; display:inline-block; }
+  #bar { position:sticky; top:0; z-index:5; background:var(--card); border:2px solid var(--rim); border-radius:12px; padding:10px 14px; margin:8px 0; }
+  #prog { height:12px; background:var(--rim); border-radius:6px; overflow:hidden; margin-top:6px; }
+  #prog i { display:block; height:100%; width:0; background:var(--accent); transition:width .3s; }
+  #err { display:none; background:#fdecea; color:var(--bad); border:2px solid var(--bad); border-radius:12px; padding:14px 16px; margin:12px 0; font-weight:600; white-space:pre-wrap; }
+  #ok { display:none; background:#e8f5ee; color:var(--ok); border:2px solid var(--ok); border-radius:12px; padding:14px 16px; margin:12px 0; font-weight:600; }
+  .note { background:#fff8e1; border:2px solid #e6c14d; border-radius:12px; padding:12px 14px; margin:10px 0; }
+  .small { font-size:17px; color:var(--soft); }
+  audio { width:100%; margin-top:10px; }
+  @media (max-width:640px) { .row { grid-template-columns:1fr 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Choir Practice</h1>
+  <p class="lead">Make a practice track from a song: take out the singers, make them louder, repeat one part, go slower, or change the key.</p>
+
+  <div id="bar" aria-live="polite"><span id="status">Ready.</span><div id="prog"><i></i></div></div>
+  <div id="err" role="alert"></div>
+  <div id="ok" role="status"></div>
+
+  <section id="s1">
+    <h2>1. Choose a song</h2>
+    <button class="primary" id="demo">Try the demo song</button>
+    <button id="pick">Open my song file…</button>
+    <input type="file" id="file" accept="audio/*,.wav,.mp3,.m4a" hidden>
+    <div id="cloudbox" hidden>
+      <p class="small">How should the song be pulled apart?</p>
+      <select id="provider" aria-label="How to split the song"></select>
+      <div id="warn" class="note" hidden>
+        <p id="warntext"></p>
+        <label><input type="checkbox" id="consent"> I understand and I agree for this song.</label>
+      </div>
+    </div>
+    <p class="small" id="songline">No song open yet. The demo song is made-up music, so you can try everything.</p>
+  </section>
+
+  <section id="s2" hidden>
+    <h2>2. What do you want to hear?</h2>
+    <div>
+      <button data-preset="backing">Without the singers</button>
+      <button data-preset="singers_forward">Singers louder</button>
+      <button data-preset="only_singers">Only the singers</button>
+      <button data-preset="everything">Everything</button>
+    </div>
+    <div id="parts" style="margin-top:12px"></div>
+    <p class="small">"Silence" turns a part off. "Only this" plays just that part. The slider sets how loud it is.</p>
+  </section>
+
+  <section id="s3" hidden>
+    <h2>3. Which part of the song?</h2>
+    <button id="whole" class="on">Whole song</button>
+    <span id="secbtns"></span>
+    <div class="pair" style="margin-top:10px">
+      <label for="from">From</label><input type="text" id="from" value="0:00" style="max-width:120px" aria-describedby="timehelp">
+      <label for="to" style="min-width:40px">to</label><input type="text" id="to" style="max-width:120px">
+    </div>
+    <p class="small" id="timehelp">Type minutes and seconds, like 1:30. This is how you repeat one part.</p>
+  </section>
+
+  <section id="s4" hidden>
+    <h2>4. Speed and key</h2>
+    <div class="pair"><label for="tempo">Speed</label><input type="range" id="tempo" min="50" max="120" step="5" value="100" style="max-width:420px"><span class="big" id="tempoval">100%</span></div>
+    <div class="pair"><label>Key</label>
+      <button id="down" aria-label="Lower the key by one step">Lower ▼</button>
+      <span class="big" id="keyval">same</span>
+      <button id="up" aria-label="Raise the key by one step">Higher ▲</button>
+      <button id="reset">Back to normal</button></div>
+    <p class="small">One key step is one half-step on a piano. Changing the speed does not change the key, and the other way round.</p>
+  </section>
+
+  <section id="s5" hidden>
+    <h2>5. Listen, then save</h2>
+    <button class="primary" id="listen">Listen to this</button>
+    <audio id="player" controls></audio>
+    <hr style="border:0;border-top:1px solid var(--rim);margin:18px 0">
+    <label for="folder" class="small">Save into this folder</label>
+    <input type="text" id="folder">
+    <div class="pair" style="margin-top:8px"><label for="fmt">File type</label>
+      <select id="fmt" style="max-width:300px"><option value="wav">WAV (best quality, big file)</option><option value="m4a">M4A (smaller file)</option></select></div>
+    <button class="primary" id="save">Save practice track</button>
+    <p class="small">The file name says what is in it, for example "Song - Without the singers - 80% speed - +2 steps".</p>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const NAMES = {vocals:"Singers", drums:"Drums", bass:"Bass", other:"Piano, guitar and the rest", accompaniment:"Band (everything but the singers)"};
+let song = null, st = {}, sec = null, semis = 0, label = "Practice mix", busy = false, cloudOn = false, warning = "";
+
+function err(m){ const e=$("#err"); e.textContent=m||""; e.style.display=m?"block":"none"; if(m) e.scrollIntoView({block:"nearest"}); }
+function ok(m){ const e=$("#ok"); e.textContent=m||""; e.style.display=m?"block":"none"; }
+function fmt(s){ s=Math.round(s); return Math.floor(s/60)+":"+String(s%60).padStart(2,"0"); }
+function parse(t){ t=t.trim(); const m=t.match(/^(\d+):(\d{1,2})(\.\d+)?$/); if(m) return +m[1]*60+ +m[2]+(+(m[3]||0)); if(/^\d+(\.\d+)?$/.test(t)) return +t; return NaN; }
+async function post(url, body, raw){
+  const r = await fetch(url,{method:"POST",headers:{"X-Choir":"1",...(raw?{}:{"Content-Type":"application/json"})},body:raw?body:JSON.stringify(body||{})});
+  const j = await r.json().catch(()=>({error:"I did not get an answer. Is the app still running?"}));
+  if(!r.ok) throw new Error(j.error||"Something went wrong.");
+  return j;
+}
+function setBusy(b){ busy=b; document.querySelectorAll("button").forEach(x=>x.disabled=b); }
+
+async function poll(){
+  while(true){
+    const s = await (await fetch("/api/state")).json();
+    const j = s.job;
+    $("#status").textContent = j.state==="running" ? j.message+"…" : "Ready.";
+    $("#prog i").style.width = (j.state==="running" ? j.progress*100 : 0)+"%";
+    if(j.state!=="running"){ return {s,j}; }
+    await new Promise(r=>setTimeout(r,400));
+  }
+}
+async function run(kind, start){
+  err(""); ok(""); setBusy(true);
+  try{ await start(); const {s,j} = await poll();
+    if(j.state==="error"){ err(j.error); } else { await refresh(s); finished(kind,j); }
+  }catch(e){ err(e.message); }
+  setBusy(false);
+}
+function finished(kind,j){
+  if(kind==="open" && song && song.notice) ok(song.notice);
+  if(kind==="preview"){ $("#player").src=j.result.url+"?t="+Date.now(); $("#player").play().catch(()=>{}); }
+  if(kind==="export"){ ok("Saved! Your file is here:\n"+j.result.path); }
+}
+async function refresh(s){
+  s = s || await (await fetch("/api/state")).json();
+  cloudOn = s.cloud.enabled; warning = s.cloud.warning;
+  if(!$("#folder").value) $("#folder").value = s.default_folder;
+  const sel=$("#provider"); if(!sel.options.length){
+    s.providers.filter(p=>!p.online||s.cloud.enabled).forEach(p=>sel.add(new Option(p.label,p.id)));
+    sel.value="htdemucs"; $("#cloudbox").hidden = !s.cloud.enabled; }
+  const nsong = s.song;
+  if(nsong && (!song || song.name!==nsong.name || song.seconds!==nsong.seconds)){ song=nsong; buildSong(); }
+  else song = nsong;
+}
+function buildSong(){
+  st = {}; song.stems.forEach(n=>st[n]={mute:false,solo:false,volume:1});
+  $("#songline").textContent = `Open: ${song.name}, ${fmt(song.seconds)} long.`;
+  ["s2","s3","s4","s5"].forEach(i=>$("#"+i).hidden=false);
+  $("#to").value = fmt(song.seconds); $("#from").value="0:00"; sec=null; label="Everything";
+  const sb=$("#secbtns"); sb.innerHTML="";
+  (song.sections||[]).forEach(x=>{ const b=document.createElement("button"); b.textContent=x.name+" ("+fmt(x.start)+"–"+fmt(x.end)+")";
+    b.onclick=()=>{ sec=x.name; $("#from").value=fmt(x.start); $("#to").value=fmt(x.end); mark(b); }; sb.appendChild(b); });
+  mark($("#whole")); drawParts();
+}
+function mark(b){ document.querySelectorAll("#s3 button").forEach(x=>x.classList.remove("on")); b.classList.add("on"); }
+function drawParts(){
+  const box=$("#parts"); box.innerHTML="";
+  song.stems.forEach(n=>{
+    const s=st[n], d=document.createElement("div"); d.className="row";
+    d.innerHTML=`<div class="name">${NAMES[n]||n}</div>
+      <button data-k="mute" aria-pressed="${s.mute}">${s.mute?"Silenced":"Silence"}</button>
+      <button data-k="solo" aria-pressed="${s.solo}">${s.solo?"Only this ✓":"Only this"}</button>
+      <div><input type="range" min="0" max="150" step="5" value="${Math.round(s.volume*100)}" aria-label="Loudness of ${NAMES[n]||n}"><span class="small">${Math.round(s.volume*100)}%</span></div>`;
+    const [bm,bs]=d.querySelectorAll("button"); bm.classList.toggle("on",s.mute); bs.classList.toggle("on",s.solo);
+    bm.onclick=()=>{s.mute=!s.mute; drawParts();}; bs.onclick=()=>{s.solo=!s.solo; drawParts();};
+    d.querySelector("input").oninput=e=>{s.volume=e.target.value/100; d.querySelector(".small").textContent=e.target.value+"%";};
+    box.appendChild(d);
+  });
+}
+function body(){
+  const a=parse($("#from").value), b=parse($("#to").value);
+  if(isNaN(a)||isNaN(b)) throw new Error("Please type the times like 1:30 (minutes:seconds).");
+  return {stems:st,start:a,end:b,semitones:semis,tempo:$("#tempo").value/100,label,section_name:sec||"",
+          format:$("#fmt").value,folder:$("#folder").value};
+}
+function keytext(){ $("#keyval").textContent = semis===0?"same":(semis>0?"+":"")+semis; }
+
+$("#demo").onclick=()=>run("open",()=>post("/api/demo"));
+$("#pick").onclick=()=>$("#file").click();
+$("#file").onchange=e=>{ const f=e.target.files[0]; if(!f) return;
+  const p=$("#provider").value, c=$("#consent").checked?1:0;
+  run("open",()=>post(`/api/upload?name=${encodeURIComponent(f.name)}&provider=${p}&consent=${c}`,f,true)); e.target.value=""; };
+$("#provider").onchange=e=>{ const on=e.target.value==="replicate"||e.target.value==="lalal"; $("#warn").hidden=!on; $("#warntext").textContent=warning; };
+document.querySelectorAll("[data-preset]").forEach(b=>b.onclick=async()=>{
+  try{ const r=await post("/api/preset",{name:b.dataset.preset}); Object.keys(r).forEach(k=>st[k]=r[k]); label=b.textContent; drawParts(); }catch(e){err(e.message);} });
+$("#whole").onclick=()=>{ sec=null; $("#from").value="0:00"; $("#to").value=fmt(song.seconds); mark($("#whole")); };
+$("#tempo").oninput=e=>$("#tempoval").textContent=e.target.value+"%";
+$("#up").onclick=()=>{ if(semis<12){semis++; keytext();} };
+$("#down").onclick=()=>{ if(semis>-12){semis--; keytext();} };
+$("#reset").onclick=()=>{ semis=0; $("#tempo").value=100; $("#tempoval").textContent="100%"; keytext(); };
+$("#listen").onclick=()=>{ try{ const b=body(); run("preview",()=>post("/api/preview",b)); }catch(e){err(e.message);} };
+$("#save").onclick=()=>{ try{ const b=body(); run("export",()=>post("/api/export",b)); }catch(e){err(e.message);} };
+refresh().catch(()=>err("I cannot reach the app. Please start it again."));
+</script>
+</body>
+</html>

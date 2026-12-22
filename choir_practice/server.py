@@ -1,0 +1,334 @@
+"""The local web app. Listens on this Mac only (127.0.0.1). No accounts, nothing leaves the Mac
+unless online splitting has been switched on in the settings file and accepted for that song."""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import sys
+import threading
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from .audio import SR, ChoirError, WavReader, import_audio
+from .config import Settings
+from .export import describe, export_mix, preset, unique_path, _safe
+from .guard import CLOUD_WARNING, separate_song
+from .mixer import settings_from_dict
+from .synth import TRUTH_SUFFIX, make_demo_song
+
+STATIC = Path(__file__).parent / "static"
+PORT = 8765
+MAX_UPLOAD = 1_000_000_000
+MIN_FREE_BYTES = 1_500_000_000
+PROVIDERS = [
+    {"id": "mock", "label": "Demo only (practice song)", "online": False},
+    {"id": "htdemucs", "label": "On this Mac: HTDemucs", "online": False},
+    {"id": "replicate", "label": "Online: Replicate (off unless switched on)", "online": True},
+    {"id": "lalal", "label": "Online: LALAL.AI (off unless switched on)", "online": True},
+]
+HOSTS = {"127.0.0.1", "localhost"}
+
+
+class Job:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.d = {"state": "idle", "kind": "", "progress": 0.0, "message": "", "result": None, "error": ""}
+
+    def start(self, kind, fn):
+        with self.lock:
+            if self.d["state"] == "running":
+                raise ChoirError("I am still busy with the last thing. Please wait a moment.")
+            self.d = {"state": "running", "kind": kind, "progress": 0.0, "message": "Starting", "result": None, "error": ""}
+
+        def run():
+            def prog(f, msg=""):
+                with self.lock:
+                    self.d["progress"] = round(float(f), 3)
+                    if msg:
+                        self.d["message"] = msg
+            try:
+                res = fn(prog)
+                with self.lock:
+                    self.d.update(state="done", progress=1.0, message="Done", result=res)
+            except ChoirError as e:
+                with self.lock:
+                    self.d.update(state="error", error=str(e))
+            except Exception:
+                traceback.print_exc(file=sys.stderr)
+                with self.lock:
+                    self.d.update(state="error", error="Something went wrong. Nothing was changed. "
+                                  "Please try again, or tell the person who set this up.")
+        threading.Thread(target=run, daemon=True).start()
+
+    def snapshot(self):
+        with self.lock:
+            return dict(self.d)
+
+
+class App:
+    def __init__(self, settings: Settings):
+        self.settings = settings
+        self.job = Job()
+        self.proj = settings.home / "project"
+        self.preview_n = 0
+
+    # ---- project state
+    def meta(self):
+        f = self.proj / "meta.json"
+        if f.is_file():
+            try:
+                return json.loads(f.read_text())
+            except ValueError:
+                return None
+        return None
+
+    def stem_paths(self):
+        m = self.meta()
+        if not m:
+            raise ChoirError("Please open a song first.")
+        return {k: str(self.proj / "stems" / f"{k}.wav") for k in m["stems"]}
+
+    def state(self):
+        m = self.meta()
+        return {
+            "song": m, "job": self.job.snapshot(), "providers": PROVIDERS,
+            "cloud": {"enabled": self.settings.cloud_enabled, "cap": self.settings.max_usd_per_song,
+                      "warning": CLOUD_WARNING},
+            "default_folder": str(Path.home() / "Music" / "Choir Practice"),
+        }
+
+    def _check_space(self):
+        free = shutil.disk_usage(str(self.settings.home if self.settings.home.exists() else Path.home())).free
+        if free < MIN_FREE_BYTES:
+            raise ChoirError("There is very little free space on this Mac. Please free some space first "
+                             "(a song needs about 1 GB while it is being split).")
+
+    def _finish_project(self, name, song, stems, sections, notice=""):
+        with WavReader(song) as r:
+            secs = r.seconds
+        meta = {"name": name, "seconds": secs, "stems": list(stems), "sections": sections, "notice": notice}
+        (self.proj / "meta.json").write_text(json.dumps(meta))
+
+    def _new_project(self):
+        if self.proj.exists():
+            shutil.rmtree(self.proj)
+        self.proj.mkdir(parents=True)
+
+    # ---- actions
+    def open_demo(self):
+        self._check_space()
+
+        def work(prog):
+            self._new_project()
+            prog(0.05, "Making the demo song")
+            song = make_demo_song(self.proj / "src", seconds=64.0, name="demo_song")
+            res = separate_song(song, self.proj / "stems", "mock", self.settings,
+                                progress=lambda f, m="": prog(0.1 + 0.9 * f, m))
+            secs = json.loads((self.proj / "src" / ("demo_song" + TRUTH_SUFFIX) / "sections.json").read_text())
+            self._finish_project("Demo song", song, res.stems, secs)
+        self.job.start("open", work)
+
+    def open_upload(self, tmp_file: Path, name: str, provider: str, consent: bool):
+        self._check_space()
+
+        def work(prog):
+            self._new_project()
+            prog(0.02, "Reading the song")
+            song = import_audio(tmp_file, self.proj / "src")
+            res = separate_song(song, self.proj / "stems", provider, self.settings, consent=consent,
+                                progress=lambda f, m="": prog(0.05 + 0.95 * f, m))
+            self._finish_project(Path(name).stem, song, res.stems, [], res.notice)
+        self.job.start("open", work)
+
+    def _render(self, body, out_path, prog, fmt):
+        paths = self.stem_paths()
+        names = list(paths)
+        st = settings_from_dict(names, body.get("stems"))
+        return export_mix(paths, st, out_path, float(body.get("start", 0) or 0),
+                          None if body.get("end") in (None, "", 0) else float(body["end"]),
+                          float(body.get("semitones", 0) or 0), float(body.get("tempo", 1) or 1),
+                          fmt, scratch=self.settings.home, progress=prog)
+
+    def preview(self, body):
+        self.stem_paths()  # plain error right away when no song is open
+        d = self.settings.home / "preview"
+        self.preview_n += 1
+
+        def work(prog):
+            shutil.rmtree(d, ignore_errors=True)
+            d.mkdir(parents=True)
+            p = self._render(body, d / f"listen-{self.preview_n}.wav", prog, "wav")
+            return {"url": f"/preview/{p.name}"}
+        self.job.start("preview", work)
+
+    def export(self, body):
+        folder = Path(str(body.get("folder", "")).strip() or (Path.home() / "Music" / "Choir Practice")).expanduser()
+        try:
+            folder = folder.resolve()
+            folder.relative_to(Path.home().resolve())
+        except (ValueError, OSError):
+            raise ChoirError("Please pick a folder inside your own home folder (for example Music).")
+        fmt = body.get("format", "wav")
+        m = self.meta()
+        if not m:
+            raise ChoirError("Please open a song first.")
+        label = _safe(str(body.get("label") or "practice"))[:40]
+        sec = _safe(str(body.get("section_name") or ""))[:30] or None
+        semis, tempo = float(body.get("semitones", 0) or 0), float(body.get("tempo", 1) or 1)
+        name = _safe(f"{m['name']} - {describe(label, semis, tempo, sec)}")
+
+        def work(prog):
+            out = unique_path(folder, name, "." + fmt)
+            self._render(body, out, prog, fmt)
+            return {"path": str(out), "folder": str(folder)}
+        self.job.start("export", work)
+
+    def preview_file(self, name):
+        if not re.fullmatch(r"listen-\d+\.wav", name):
+            return None
+        p = self.settings.home / "preview" / name
+        return p if p.is_file() else None
+
+
+def make_handler(app: App):
+    class H(BaseHTTPRequestHandler):
+        server_version = "ChoirPractice/1"
+
+        def log_message(self, fmt, *a):
+            pass
+
+        def _host_ok(self):
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+            return host in HOSTS
+
+        def _send(self, code, body: bytes, ctype="application/json", extra=None):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, obj, code=200):
+            self._send(code, json.dumps(obj).encode())
+
+        def _err(self, msg, code=400):
+            self._json({"error": msg}, code)
+
+        def _file(self, p: Path, ctype):
+            size = p.stat().st_size
+            rng = self.headers.get("Range")
+            start, end, code = 0, size - 1, 200
+            if rng:
+                m = re.fullmatch(r"bytes=(\d*)-(\d*)", rng.strip())
+                if m and (m.group(1) or m.group(2)):
+                    if m.group(1):
+                        start = int(m.group(1))
+                        end = int(m.group(2)) if m.group(2) else size - 1
+                    else:
+                        start = max(0, size - int(m.group(2)))
+                    end = min(end, size - 1)
+                    code = 206
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(end - start + 1))
+            if code == 206:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            with open(p, "rb") as f:
+                f.seek(start)
+                left = end - start + 1
+                while left > 0:
+                    chunk = f.read(min(1 << 20, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+
+        def do_GET(self):
+            if not self._host_ok():
+                return self._err("Not allowed.", 403)
+            path = urlparse(self.path).path
+            if path == "/":
+                return self._send(200, (STATIC / "index.html").read_bytes(), "text/html; charset=utf-8")
+            if path == "/api/state":
+                return self._json(app.state())
+            if path.startswith("/preview/"):
+                p = app.preview_file(path[len("/preview/"):])
+                return self._file(p, "audio/wav") if p else self._err("Not found.", 404)
+            self._err("Not found.", 404)
+
+        def do_POST(self):
+            if not self._host_ok() or self.headers.get("X-Choir") != "1":
+                return self._err("Not allowed.", 403)
+            u = urlparse(self.path)
+            try:
+                if u.path == "/api/upload":
+                    return self._upload(parse_qs(u.query))
+                n = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(min(n, 1_000_000)) or b"{}")
+                if u.path == "/api/demo":
+                    app.open_demo()
+                elif u.path == "/api/preview":
+                    app.preview(body)
+                elif u.path == "/api/export":
+                    app.export(body)
+                elif u.path == "/api/preset":
+                    names = (app.meta() or {}).get("stems", [])
+                    s = preset(body.get("name", ""), names)
+                    return self._json({k: {"mute": v.mute, "solo": v.solo, "volume": v.volume} for k, v in s.items()})
+                else:
+                    return self._err("Not found.", 404)
+                self._json({"ok": True})
+            except ChoirError as e:
+                self._err(str(e))
+            except (ValueError, KeyError):
+                self._err("I did not understand that request.")
+
+        def _upload(self, q):
+            n = int(self.headers.get("Content-Length") or 0)
+            if n <= 0 or n > MAX_UPLOAD:
+                return self._err("That file is empty or too big (limit 1 GB).")
+            name = Path((q.get("name") or ["song"])[0]).name or "song"
+            provider = (q.get("provider") or ["mock"])[0]
+            consent = (q.get("consent") or ["0"])[0] == "1"
+            if provider not in {p["id"] for p in PROVIDERS}:
+                return self._err("I do not know that splitter.")
+            app._check_space()
+            up = app.settings.home / "uploads"
+            shutil.rmtree(up, ignore_errors=True)
+            up.mkdir(parents=True)
+            tmp = up / _safe(name)
+            left = n
+            with open(tmp, "wb") as f:
+                while left > 0:
+                    c = self.rfile.read(min(1 << 20, left))
+                    if not c:
+                        break
+                    f.write(c)
+                    left -= len(c)
+            app.open_upload(tmp, name, provider, consent)
+            self._json({"ok": True})
+
+    return H
+
+
+def serve(port: int = PORT, settings: Settings | None = None) -> None:
+    settings = settings or Settings.load()
+    settings.home.mkdir(parents=True, exist_ok=True)
+    app = App(settings)
+    srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app))
+    print(f"Choir Practice is running: http://localhost:{port}   (press Control-C to stop)")
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print("Stopped.")
+    finally:
+        srv.server_close()
