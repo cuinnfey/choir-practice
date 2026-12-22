@@ -16,8 +16,8 @@ own metadata, not judged by us. **A lawyer has not reviewed this list.**
 
 | Package | Version | Licence (from its metadata) |
 |---|---|---|
-| Python (runtime) | 3.13 | PSF-2.0 |
-| torch (PyTorch) | 2.16.0 | BSD-3-Clause, with Apache-2.0 and other parts; see torch's own licence file |
+| Python (runtime, python-build-standalone build 20261215, via uv) | 3.13.18 | PSF-2.0; the build statically includes OpenSSL (Apache-2.0), SQLite (public domain), zlib, xz, expat, libffi, mpdecimal and others under permissive licences |
+| torch (PyTorch) | 2.10.0 | BSD-3-Clause, with Apache-2.0 and other parts; see torch's own licence file |
 | numpy | 2.5.5 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 |
 | einops | 0.8.2 | MIT |
 | julius | 0.2.8 | MIT |
@@ -40,8 +40,7 @@ own metadata, not judged by us. **A lawyer has not reviewed this list.**
 | anyio, h11, idna, click, httpx2, httpcore2, truststore | see `requirements-build.txt` | MIT or BSD-3-Clause |
 | PyInstaller (the tool that packs the app; its small start-up loader is inside the app) | 6.22.3 | GPL-2.0-or-later **with an exception that allows programs of any licence** |
 
-System libraries that PyInstaller copies in: OpenSSL (Apache-2.0), SQLite (public domain), liblzma/xz
-(public domain / 0BSD), libmpdec (BSD-2-Clause), LLVM OpenMP `libomp` (Apache-2.0 with LLVM exception).
+Libraries that come inside the wheels: LLVM OpenMP `libomp` (in torch; Apache-2.0 with LLVM exception) and OpenBLAS `libscipy_openblas64_` (in numpy; BSD-3-Clause).
 
 ### About lameenc (LGPL)
 `lameenc` wraps the LAME MP3 encoder (LGPL). The app never encodes MP3 (it writes WAV and M4A), but the library is

@@ -17,6 +17,6 @@ gh release create v0.1.0 \
   --notes-file docs/release/RELEASE_NOTES_v0.1.0.md \
   --draft
 ```
-`--draft` keeps it private until you press Publish on GitHub. Remove it to publish at once. The dmg is about 260 MB, far under the 2 GB asset limit.
+`--draft` keeps it private until you press Publish on GitHub. Remove it to publish at once. The dmg is about 206 MB, far under the 2 GB asset limit.
 
 3. Before publishing for anyone but your mother: confirm the HTDemucs weights licence (see `THIRD_PARTY_NOTICES.md`) and choose a licence for the code.

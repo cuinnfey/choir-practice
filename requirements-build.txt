@@ -1,7 +1,8 @@
+# torch 2.10.0 and numpy 2.5.5 are used as their macosx_11_0_arm64 wheels (torch 2.16 only has macosx_14_0).
 # Exact versions used for the Mac app build (same as the tested .venv). Installed by scripts/build_app.sh
 # into build/venv, which is deleted after the build.
 numpy==2.5.5
-torch==2.16.0
+torch==2.10.0
 demucs==4.1.0
 einops==0.8.2
 filelock==4.7.0

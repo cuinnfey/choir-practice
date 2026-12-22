@@ -6,7 +6,7 @@ Built from commit 21aad64 plus the packaging commits (soft limiter from 21aad64 
 ## Result
 | Item | Value |
 |---|---|
-| App | `ChoirPractice.app`, **arm64 only** (Intel is not supported), needs **macOS 26 or newer** |
+| App | `ChoirPractice.app`, **arm64 only** (Intel is not supported), needs **macOS 26 or newer** in this first build. **Superseded:** the rebuilt app is built for macOS 13, see `min_macos_report.md` |
 | Disk image | `dist/ChoirPractice-0.1.0-arm64.dmg`, **254 to 257 MB** (limit asked: 1.5 GB; GitHub: 2 GB) |
 | App size on disk | 624 MB (engine 541 MB, of which torch 459 MB; model weights 80 MB; rest small) |
 | SHA-256 | `dist/SHA256SUMS.txt` (last build: f28c2ab15d19...c3d89f; recompute after any rebuild) |
@@ -50,12 +50,12 @@ Why 2.0: the measured peak of splitting is about 2.0 GB (two real songs, 60 s ch
 - Cmd-Q from the keyboard, the red dot, the file chooser button and drag-and-drop in the window (I could not drive the window without UI scripting, which is not allowed). The page logic for them is written but only the page load was seen.
 - Launching twice, sleep and wake, a song of 8 minutes or more, and a very full disk.
 - MP3 and M4A import inside the packaged app (only generated WAV). Import uses macOS `afconvert`, tested before on MP3 in `real_song_run.md`.
-- macOS older than 26 (the app will not open there: the bundled Python is built for 26.0).
+- macOS older than 26 (first build only; the rebuild is built for 13, see `min_macos_report.md`).
 - A macOS prompt asking for Music-folder access on first save (the guide tells her to click OK).
 - A real network block; a signed or notarized build.
 
 ## Risks
-1. **macOS 26 needed.** If the mini is on an older macOS, the app will not open. Check "About This Mac" first (first step of the checklist).
+1. **macOS version.** First build needed 26; the rebuild is built for 13 (see `min_macos_report.md`). Check "About This Mac" first.
 2. 8 GB may be tight: the model uses about 2 GB and macOS plus a browser use more. The gate protects, but speed is unknown.
 3. Weights licence: the Demucs project is MIT, the weights page names no licence. Owner should confirm before wide sharing (`THIRD_PARTY_NOTICES.md`).
 4. `lameenc` (LGPL) is bundled as a separate replaceable file. Noted in the notices.
@@ -67,7 +67,7 @@ Why 2.0: the measured peak of splitting is about 2.0 GB (two real songs, 60 s ch
 Source: Apple Support, "Safely open apps on your Mac", https://support.apple.com/en-us/102445 (fetched 2026-12-22). Steps: try to open the app; open System Settings; click Privacy & Security; scroll down and click **Open Anyway**; confirm with **Open** when the warning returns. The app is then saved as an exception. The guide `docs/INSTALL_ON_MAC.html` uses these steps. If the owner later buys the account: `docs/SIGNING_LATER.md` (commands, not run).
 
 ## Checklist for the owner and the teacher's first install
-1. On the mini: Apple menu, About This Mac. Write down the chip (M1 or M2), memory (8 GB) and macOS version. It must be **macOS 26 or newer**. If not, stop and tell me.
+1. On the mini: Apple menu, About This Mac. Write down the chip (M1 or M2), memory (8 GB) and macOS version. It must be **macOS 13 or newer** (see `min_macos_report.md`). If not, update it or tell me.
 2. Publish the release: `docs/release/PUBLISH.md` (draft first). Confirm the weights licence line.
 3. On the mini, in Safari, open the release page and download `ChoirPractice-0.1.0-arm64.dmg`.
 4. Open `Install on your Mac mini.html` (also in the dmg) and follow it to drag the app into Applications and do "Open Anyway".

@@ -4,7 +4,7 @@
 
 **Who it is for:** a choir teacher who is not technical. She downloads one file, double-clicks, drops in a song, waits a few minutes, and gets her tracks in Music, in "Choir Practice". She never opens Terminal.
 
-**How it works:** a small window (Swift) around a local web page, driven by Python and Meta's open HTDemucs model (80 MB, bundled). Packaged as `ChoirPractice.app` and a 260 MB `.dmg` for Apple silicon Macs (macOS 26 or newer). **Intel Macs are not supported.**
+**How it works:** a small window (Swift) around a local web page, driven by Python and Meta's open HTDemucs model (80 MB, bundled). Packaged as `ChoirPractice.app` and a 206 MB `.dmg` for Apple silicon Macs, **built for macOS 13 (Ventura) or newer** (not tested on an older macOS). **Intel Macs are not supported.**
 
 **Honest limits**
 - The singers come out as **one blob**. There is **no soprano, alto, tenor, bass split**.

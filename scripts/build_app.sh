@@ -9,7 +9,12 @@ set -eu
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 VERSION=${VERSION:-0.1.0}
-PY=${PY:-/opt/homebrew/bin/python3.13}
+# Python: the standalone build from python-build-standalone (via uv, 23 MB download, every file built for
+# macOS 11). Homebrew's Python is built for the macOS it was made on (26), which would set the app's minimum.
+MIN_MACOS=${MIN_MACOS:-13.0}          # the version the app is BUILT FOR (see docs/results/min_macos_report.md)
+export MACOSX_DEPLOYMENT_TARGET=$MIN_MACOS
+UV=${UV:-$(command -v uv || true)}
+PYROOT="$ROOT/build/python"
 APPNAME=ChoirPractice
 DIST="$ROOT/dist"
 B="$ROOT/build"
@@ -25,10 +30,22 @@ FREE_KB=$(df -k /System/Volumes/Data | awk 'NR==2{print $4}')
 START=$(date +%s)
 
 echo "1/7 build environment"
+if [ -z "${PY:-}" ]; then
+  PY=$(ls -d "$PYROOT"/cpython-3.13*/bin/python3.13 2>/dev/null | head -1 || true)
+  if [ -z "$PY" ]; then
+    [ -n "$UV" ] || { echo "Need 'uv' (https://docs.astral.sh/uv/) to fetch the standalone Python, or set PY=/path/to/python3.13"; exit 1; }
+    UV_PYTHON_INSTALL_DIR="$PYROOT" "$UV" python install 3.13
+    PY=$(ls -d "$PYROOT"/cpython-3.13*/bin/python3.13 | head -1)
+  fi
+fi
 rm -rf "$B/pyi" "$B/stage" "$B/dmg"
 if [ -z "${REUSE_VENV:-}" ] || [ ! -x "$B/venv/bin/pyinstaller" ]; then
   rm -rf "$B/venv"
   "$PY" -m venv "$B/venv"
+  # pip prefers the macosx_14_0 numpy wheel; ask for the macosx_11_0 one so the app's floor stays low
+  "$B/venv/bin/pip" download --no-cache-dir -q numpy==2.5.5 --only-binary=:all: --no-deps --platform macosx_11_0_arm64 \
+    --python-version 3.13 --implementation cp --abi cp313 -d "$B/wheels"
+  "$B/venv/bin/pip" install --no-cache-dir -q "$B"/wheels/numpy-*.whl
   "$B/venv/bin/pip" install --no-cache-dir -q -r requirements-build.txt
 fi
 
@@ -41,7 +58,7 @@ echo "2/7 engine (PyInstaller)"
 
 echo "3/7 window (Swift)"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swiftc -O -swift-version 5 packaging/ChoirPractice.swift -o "$APP/Contents/MacOS/$APPNAME" -framework Cocoa -framework WebKit
+swiftc -O -swift-version 5 -target arm64-apple-macos$MIN_MACOS packaging/ChoirPractice.swift -o "$APP/Contents/MacOS/$APPNAME" -framework Cocoa -framework WebKit
 
 echo "4/7 assemble"
 cp -R "$B/pyi/dist/choir-engine" "$APP/Contents/Resources/engine"
@@ -55,9 +72,13 @@ cp "$MODEL/refs/main" "$APP/Contents/Resources/models/models--adefossez--HTDemuc
 # strip what the app never uses (tests, headers, docs, caches)
 find "$APP/Contents/Resources/engine" \( -name "__pycache__" -o -name "tests" -o -name "test" \) -type d -prune -exec rm -rf {} + 2>/dev/null || true
 rm -rf "$APP/Contents/Resources/engine/_internal/torch/include" 2>/dev/null || true
-# the app needs at least the macOS version Homebrew's Python was built for (26.0 when built on macOS 26)
-MINOS=$(vtool -show-build "$APP/Contents/Resources/engine/_internal/Python.framework/Versions/3.13/Python" 2>/dev/null | awk '/minos/{print $2; exit}')
-MINOS=${MINOS:-26.0}
+# Info.plist minimum = MIN_MACOS, but refuse to build if any binary needs more than that
+# Exception: torch ships libomp.dylib tagged 14.0 by its builder. It imports only old libSystem C functions
+# (pthread, mmap, malloc ...; checked with dyld_info -imports), so it is left as shipped and listed in the report.
+HIGHEST=$(find "$APP" -type f ! -name libomp.dylib \( -name "*.dylib" -o -name "*.so" -o -perm +111 \) -exec sh -c 'vtool -show-build "$1" 2>/dev/null | awk "/minos/{print \$2; exit}"' _ {} \; | sort -V | tail -1)
+echo "highest minos of any binary: $HIGHEST (app is built for $MIN_MACOS)"
+[ "$(printf '%s\n%s\n' "$HIGHEST" "$MIN_MACOS" | sort -V | tail -1)" = "$MIN_MACOS" ] || { echo "A binary needs macOS $HIGHEST, more than $MIN_MACOS. Stop."; exit 1; }
+MINOS=$MIN_MACOS
 sed -e "s/__VERSION__/$VERSION/g" -e "s/__MINOS__/$MINOS/g" packaging/Info.plist > "$APP/Contents/Info.plist"
 "$B/venv/bin/python" packaging/make_icon.py "$B/icon.png"
 mkdir -p "$B/AppIcon.iconset"
@@ -93,5 +114,5 @@ cp THIRD_PARTY_NOTICES.md "$DIST/"
 cp docs/INSTALL_ON_MAC.html "$DIST/Install on your Mac mini.html"
 du -sh "$APP" "$DMG"
 echo "build time: $(( $(date +%s) - START )) s"
-if [ -z "${KEEP_SCRATCH:-}" ]; then rm -rf "$B/venv" "$B/pyi" "$B/stage" "$B/dmg" "$B/AppIcon.iconset" "$B/icon.png"; fi
+if [ -z "${KEEP_SCRATCH:-}" ]; then rm -rf "$B/venv" "$B/pyi" "$B/stage" "$B/dmg" "$B/AppIcon.iconset" "$B/icon.png" "$B/wheels" "$B/python"; fi
 echo "done: $DMG"
