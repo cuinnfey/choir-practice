@@ -27,6 +27,10 @@ Progress = Optional[Callable[[float, str], None]]
 
 DISK_GATE_GB = 25.0       # owner's rule: need this much free before any model download
 DATA_VOLUME = "/System/Volumes/Data"
+# Memory gate, tuned for an 8 GB Mac: the model peaked at 2.0 GB (two real songs, 60 s chunks).
+# "Free" here is what macOS reports as free or reclaimable, so 2.0 GB equals the measured peak.
+# The old gate (3.0 GB) would often refuse on an 8 GB Mac with a browser open.
+MIN_FREE_MEM_GB = 2.0
 
 
 class Separator:
@@ -91,8 +95,9 @@ def available_memory_gb() -> float | None:
 def check_memory_gate(min_gb: float) -> None:
     have = available_memory_gb()
     if have is not None and have < min_gb:
-        raise ChoirError(f"There is not enough free memory to split a song safely "
-                         f"({have:.1f} GB free, {min_gb:.1f} GB needed). Please close other apps and try again.")
+        raise ChoirError("Your Mac is too busy to split a song right now. "
+                         "Please close other apps (like web browsers and Music), then try again.\n"
+                         f"(For the helper: {have:.1f} GB free, {min_gb:.1f} GB needed.)")
 
 
 def check_disk_gate(min_free_gb: float = DISK_GATE_GB, path: str = DATA_VOLUME) -> None:
@@ -119,7 +124,7 @@ class HtdemucsSeparator(Separator):
 
     def __init__(self, model_name: str = "htdemucs", device: str | None = None,
                  chunk_s: float = 60.0, overlap_s: float = 2.0, allow_download: bool = False,
-                 min_free_gb: float = DISK_GATE_GB, min_free_mem_gb: float = 3.0,
+                 min_free_gb: float = DISK_GATE_GB, min_free_mem_gb: float = MIN_FREE_MEM_GB,
                  apply_fn=None, sources=None):
         self.model_name = model_name
         self.device = device
@@ -200,6 +205,8 @@ class HtdemucsSeparator(Separator):
             try:
                 starts = list(range(0, max(n, 1), chunk))
                 for i, s0 in enumerate(starts):
+                    if progress:  # also lets the Cancel button stop us before each chunk
+                        progress(i / len(starts), f"Splitting: part {i + 1} of {len(starts)}")
                     last = i == len(starts) - 1
                     x = to_stereo(r.read(s0, chunk + (0 if last else ov)))
                     y = apply(x, mean, std)

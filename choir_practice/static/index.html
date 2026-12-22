@@ -28,7 +28,12 @@
   .pair label { min-width:90px; color:var(--soft); }
   .big { font-size:28px; font-weight:700; min-width:5ch; text-align:center; display:inline-block; }
   #bar { position:sticky; top:0; z-index:5; background:var(--card); border:2px solid var(--rim); border-radius:12px; padding:10px 14px; margin:8px 0; }
-  #prog { height:12px; background:var(--rim); border-radius:6px; overflow:hidden; margin-top:6px; }
+  #prog { height:28px; background:var(--rim); border-radius:14px; overflow:hidden; margin-top:8px; }
+  #eta { font-size:22px; font-weight:600; }
+  #drop { border:3px dashed var(--accent); border-radius:16px; padding:26px 16px; text-align:center; margin:12px 0; background:#f1f6fd; font-weight:600; }
+  #drop.over { background:#d9e8fb; }
+  #welcome { background:#fff8e1; border:2px solid #e6c14d; border-radius:16px; padding:16px 20px; margin:16px 0; }
+  #welcome p { margin:4px 0; }
   #prog i { display:block; height:100%; width:0; background:var(--accent); transition:width .3s; }
   #err { display:none; background:#fdecea; color:var(--bad); border:2px solid var(--bad); border-radius:12px; padding:14px 16px; margin:12px 0; font-weight:600; white-space:pre-wrap; }
   #ok { display:none; background:#e8f5ee; color:var(--ok); border:2px solid var(--ok); border-radius:12px; padding:14px 16px; margin:12px 0; font-weight:600; }
@@ -43,14 +48,26 @@
   <h1>Choir Practice</h1>
   <p class="lead">Make a practice track from a song: take out the singers, make them louder, repeat one part, go slower, or change the key.</p>
 
-  <div id="bar" aria-live="polite"><span id="status">Ready.</span><div id="prog"><i></i></div></div>
+  <div id="welcome" hidden>
+    <p><b>Welcome!</b></p>
+    <p>1. Drop a song on the box below, or press the blue button.</p>
+    <p>2. Wait. The bar shows how long it takes.</p>
+    <p>3. Choose what you want to hear, then press Save.</p>
+    <p>4. Your practice tracks go in Music, in "Choir Practice".</p>
+    <button class="primary" id="gotit">Got it</button>
+  </div>
+
+  <div id="bar" aria-live="polite"><span id="status">Ready.</span> <span id="eta"></span>
+    <div id="prog"><i></i></div>
+    <button id="cancel" hidden>Cancel</button></div>
   <div id="err" role="alert"></div>
   <div id="ok" role="status"></div>
 
   <section id="s1">
     <h2>1. Choose a song</h2>
-    <button class="primary" id="demo">Try the demo song</button>
-    <button id="pick">Open my song file…</button>
+    <div id="drop">Drop a song here (MP3, M4A or WAV)<br><span class="small">or</span><br>
+      <button class="primary" id="pick">Choose a song from my Mac…</button></div>
+    <button id="demo">Try the demo song</button>
     <input type="file" id="file" accept="audio/*,.wav,.mp3,.m4a" hidden>
     <div id="cloudbox" hidden>
       <p class="small">How should the song be pulled apart?</p>
@@ -107,6 +124,8 @@
     <div class="pair" style="margin-top:8px"><label for="fmt">File type</label>
       <select id="fmt" style="max-width:300px"><option value="wav">WAV (best quality, big file)</option><option value="m4a">M4A (smaller file)</option></select></div>
     <button class="primary" id="save">Save practice track</button>
+    <button id="openfolder">Show my practice tracks in Finder</button>
+    <button id="showfile" hidden>Show the saved file</button>
     <p class="small">The file name says what is in it, for example "Song - Without the singers - 80% speed - +2 steps".</p>
   </section>
 </main>
@@ -125,29 +144,41 @@ async function post(url, body, raw){
   if(!r.ok) throw new Error(j.error||"Something went wrong.");
   return j;
 }
-function setBusy(b){ busy=b; document.querySelectorAll("button").forEach(x=>x.disabled=b); }
+function setBusy(b){ busy=b; document.querySelectorAll("button").forEach(x=>{ if(x.id!=="cancel") x.disabled=b; });
+  $("#cancel").hidden=!b; $("#cancel").disabled=false; $("#cancel").textContent="Cancel"; if(!b) $("#eta").textContent=""; }
+let t0=0, songSecs=0, lastSaved="";
+function mins(s){ const m=Math.max(1,Math.round(s/60)); return m===1?"about 1 minute":"about "+m+" minutes"; }
+function eta(j){
+  if(j.kind!=="open"||j.state!=="running") return "";
+  const el=(Date.now()-t0)/1000;
+  if(j.progress>=0.2 && el>10) return "This takes "+mins(el/j.progress*(1-j.progress))+" more.";
+  if(songSecs>0) return "This takes "+mins(songSecs*0.6+20)+".";
+  return "This takes a few minutes.";
+}
 
 async function poll(){
   while(true){
     const s = await (await fetch("/api/state")).json();
     const j = s.job;
     $("#status").textContent = j.state==="running" ? j.message+"…" : "Ready.";
+    $("#eta").textContent = eta(j);
     $("#prog i").style.width = (j.state==="running" ? j.progress*100 : 0)+"%";
     if(j.state!=="running"){ return {s,j}; }
     await new Promise(r=>setTimeout(r,400));
   }
 }
 async function run(kind, start){
-  err(""); ok(""); setBusy(true);
+  err(""); ok(""); setBusy(true); t0=Date.now();
   try{ await start(); const {s,j} = await poll();
-    if(j.state==="error"){ err(j.error); } else { await refresh(s); finished(kind,j); }
+    if(j.state==="error"){ err(j.error); }
+    else if(j.state==="cancelled"){ ok(j.error); await refresh(s); } else { await refresh(s); finished(kind,j); }
   }catch(e){ err(e.message); }
   setBusy(false);
 }
 function finished(kind,j){
   if(kind==="open" && song && song.notice) ok(song.notice);
   if(kind==="preview"){ $("#player").src=j.result.url+"?t="+Date.now(); $("#player").play().catch(()=>{}); }
-  if(kind==="export"){ ok("Saved! Your file is here:\n"+j.result.path); }
+  if(kind==="export"){ ok("Saved! Your file is here:\n"+j.result.path); lastSaved=j.result.path; $("#showfile").hidden=false; }
 }
 async function refresh(s){
   s = s || await (await fetch("/api/state")).json();
@@ -156,6 +187,7 @@ async function refresh(s){
   const sel=$("#provider"); if(!sel.options.length){
     s.providers.filter(p=>!p.online||s.cloud.enabled).forEach(p=>sel.add(new Option(p.label,p.id)));
     sel.value="htdemucs"; $("#cloudbox").hidden = !s.cloud.enabled; }
+  $("#welcome").hidden = !s.first_run;
   const nsong = s.song;
   if(nsong && (!song || song.name!==nsong.name || song.seconds!==nsong.seconds)){ song=nsong; buildSong(); }
   else song = nsong;
@@ -195,9 +227,23 @@ function keytext(){ $("#keyval").textContent = semis===0?"same":(semis>0?"+":"")
 
 $("#demo").onclick=()=>run("open",()=>post("/api/demo"));
 $("#pick").onclick=()=>$("#file").click();
-$("#file").onchange=e=>{ const f=e.target.files[0]; if(!f) return;
-  const p=$("#provider").value, c=$("#consent").checked?1:0;
-  run("open",()=>post(`/api/upload?name=${encodeURIComponent(f.name)}&provider=${p}&consent=${c}`,f,true)); e.target.value=""; };
+function openSong(f){
+  if(!f) return;
+  if(!/\.(mp3|m4a|wav)$/i.test(f.name)){ err("This file is not a song I can open. Please use an MP3, M4A or WAV file."); return; }
+  const p=$("#provider").value||"htdemucs", c=$("#consent").checked?1:0;
+  songSecs=Math.max(30, f.size/(/\.wav$/i.test(f.name)?176400:20000));  // quick guess; the real number replaces it
+  const a=new Audio(URL.createObjectURL(f)); a.onloadedmetadata=()=>{ if(isFinite(a.duration)) songSecs=a.duration; };
+  run("open",()=>post(`/api/upload?name=${encodeURIComponent(f.name)}&provider=${p}&consent=${c}`,f,true)); }
+$("#file").onchange=e=>{ openSong(e.target.files[0]); e.target.value=""; };
+const dz=$("#drop");
+["dragenter","dragover"].forEach(n=>dz.addEventListener(n,e=>{e.preventDefault(); dz.classList.add("over");}));
+["dragleave","drop"].forEach(n=>dz.addEventListener(n,e=>{e.preventDefault(); dz.classList.remove("over");}));
+dz.addEventListener("drop",e=>{ if(!busy) openSong(e.dataTransfer.files[0]); });
+["dragover","drop"].forEach(n=>document.addEventListener(n,e=>e.preventDefault()));  // a miss must not open the file in the window
+$("#cancel").onclick=async()=>{ $("#cancel").disabled=true; $("#cancel").textContent="Stopping… (up to a minute)"; try{ await post("/api/cancel"); }catch(e){} };
+$("#gotit").onclick=async()=>{ $("#welcome").hidden=true; try{ await post("/api/welcomed"); }catch(e){} };
+$("#openfolder").onclick=async()=>{ try{ await post("/api/open_folder",{path:$("#folder").value}); }catch(e){err(e.message);} };
+$("#showfile").onclick=async()=>{ try{ await post("/api/open_folder",{path:lastSaved}); }catch(e){err(e.message);} };
 $("#provider").onchange=e=>{ const on=e.target.value==="replicate"||e.target.value==="lalal"; $("#warn").hidden=!on; $("#warntext").textContent=warning; };
 document.querySelectorAll("[data-preset]").forEach(b=>b.onclick=async()=>{
   try{ const r=await post("/api/preset",{name:b.dataset.preset}); Object.keys(r).forEach(k=>st[k]=r[k]); label=b.textContent; drawParts(); }catch(e){err(e.message);} });

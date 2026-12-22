@@ -3,8 +3,11 @@ unless online splitting has been switched on in the settings file and accepted f
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
+import signal
+import subprocess
 import sys
 import threading
 import traceback
@@ -32,19 +35,27 @@ PROVIDERS = [
 HOSTS = {"127.0.0.1", "localhost"}
 
 
+class Cancelled(ChoirError):
+    """Raised inside a job when the teacher pressed Cancel."""
+
+
 class Job:
     def __init__(self):
         self.lock = threading.Lock()
+        self.cancel_flag = threading.Event()
         self.d = {"state": "idle", "kind": "", "progress": 0.0, "message": "", "result": None, "error": ""}
 
     def start(self, kind, fn):
         with self.lock:
             if self.d["state"] == "running":
                 raise ChoirError("I am still busy with the last thing. Please wait a moment.")
+            self.cancel_flag.clear()
             self.d = {"state": "running", "kind": kind, "progress": 0.0, "message": "Starting", "result": None, "error": ""}
 
         def run():
             def prog(f, msg=""):
+                if self.cancel_flag.is_set():
+                    raise Cancelled("Stopped. Nothing was saved.")
                 with self.lock:
                     self.d["progress"] = round(float(f), 3)
                     if msg:
@@ -53,6 +64,9 @@ class Job:
                 res = fn(prog)
                 with self.lock:
                     self.d.update(state="done", progress=1.0, message="Done", result=res)
+            except Cancelled as e:
+                with self.lock:
+                    self.d.update(state="cancelled", error=str(e), message="Stopped")
             except ChoirError as e:
                 with self.lock:
                     self.d.update(state="error", error=str(e))
@@ -62,6 +76,9 @@ class Job:
                     self.d.update(state="error", error="Something went wrong. Nothing was changed. "
                                   "Please try again, or tell the person who set this up.")
         threading.Thread(target=run, daemon=True).start()
+
+    def cancel(self):
+        self.cancel_flag.set()
 
     def snapshot(self):
         with self.lock:
@@ -98,7 +115,29 @@ class App:
             "cloud": {"enabled": self.settings.cloud_enabled, "cap": self.settings.max_usd_per_song,
                       "warning": CLOUD_WARNING},
             "default_folder": str(Path.home() / "Music" / "Choir Practice"),
+            "first_run": not (self.settings.home / "welcomed").exists(),
         }
+
+    def welcomed(self):
+        (self.settings.home / "welcomed").write_text("1")
+
+    def open_folder(self, path=None):
+        """Show a folder (or a saved file) in Finder. Only inside the home folder."""
+        target = Path(path).expanduser() if path else Path.home() / "Music" / "Choir Practice"
+        try:
+            target = target.resolve()
+            target.relative_to(Path.home().resolve())
+        except (ValueError, OSError):
+            raise ChoirError("I can only open folders inside your own home folder.")
+        if target.is_file():
+            cmd = ["/usr/bin/open", "-R", str(target)]
+        else:
+            target.mkdir(parents=True, exist_ok=True)
+            cmd = ["/usr/bin/open", str(target)]
+        try:
+            subprocess.run(cmd, timeout=15, check=True)
+        except (OSError, subprocess.SubprocessError):
+            raise ChoirError("I could not open Finder. Your files are in: " + str(target))
 
     def _check_space(self):
         free = shutil.disk_usage(str(self.settings.home if self.settings.home.exists() else Path.home())).free
@@ -140,6 +179,7 @@ class App:
             song = import_audio(tmp_file, self.proj / "src")
             res = separate_song(song, self.proj / "stems", provider, self.settings, consent=consent,
                                 progress=lambda f, m="": prog(0.05 + 0.95 * f, m))
+            tmp_file.unlink(missing_ok=True)  # the converted copy is in the project; free the space
             self._finish_project(Path(name).stem, song, res.stems, [], res.notice)
         self.job.start("open", work)
 
@@ -258,6 +298,8 @@ def make_handler(app: App):
             path = urlparse(self.path).path
             if path == "/":
                 return self._send(200, (STATIC / "index.html").read_bytes(), "text/html; charset=utf-8")
+            if path == "/api/ping":
+                return self._json({"app": "choir-practice"})
             if path == "/api/state":
                 return self._json(app.state())
             if path.startswith("/preview/"):
@@ -276,6 +318,12 @@ def make_handler(app: App):
                 body = json.loads(self.rfile.read(min(n, 1_000_000)) or b"{}")
                 if u.path == "/api/demo":
                     app.open_demo()
+                elif u.path == "/api/cancel":
+                    app.job.cancel()
+                elif u.path == "/api/welcomed":
+                    app.welcomed()
+                elif u.path == "/api/open_folder":
+                    app.open_folder(body.get("path"))
                 elif u.path == "/api/preview":
                     app.preview(body)
                 elif u.path == "/api/export":
@@ -320,15 +368,33 @@ def make_handler(app: App):
     return H
 
 
-def serve(port: int = PORT, settings: Settings | None = None) -> None:
+def _watch_parent(srv, ppid):
+    """Exit when the window app that started us is gone, so no engine is ever left running."""
+    import time
+    while True:
+        time.sleep(1.0)
+        if os.getppid() != ppid:
+            srv.shutdown()
+            return
+
+
+def serve(port: int = PORT, settings: Settings | None = None, watch_parent: bool = False) -> None:
     settings = settings or Settings.load()
     settings.home.mkdir(parents=True, exist_ok=True)
     app = App(settings)
     srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app))
-    print(f"Choir Practice is running: http://localhost:{port}   (press Control-C to stop)")
+    port = srv.server_address[1]
+    print(f"Choir Practice is running: http://localhost:{port}   (press Control-C to stop)", flush=True)
+    print(f"PORT={port}", flush=True)
+    if watch_parent:
+        threading.Thread(target=_watch_parent, args=(srv, os.getppid()), daemon=True).start()
+    # SIGTERM (what the window app and `kill` send) stops the server the same way as Control-C.
+    signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=srv.shutdown, daemon=True).start())
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         print("Stopped.")
     finally:
         srv.server_close()
+        shutil.rmtree(settings.home / "uploads", ignore_errors=True)
+        shutil.rmtree(settings.home / "preview", ignore_errors=True)
