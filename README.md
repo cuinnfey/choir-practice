@@ -4,13 +4,14 @@
 
 **Who it is for:** a choir teacher who is not technical. She downloads one file, double-clicks, drops in a song, waits a few minutes, and gets her tracks in Music, in "Choir Practice". She never opens Terminal.
 
-**How it works:** a small window (Swift) around a local web page, driven by Python and Meta's open HTDemucs model (80 MB, bundled). Packaged as `ChoirPractice.app` and a `.dmg` of about 216 MB for Apple silicon Macs, **built for macOS 13 (Ventura) or newer**, but it has **never been run on macOS 13 to 25** (tested only on macOS 26). **Intel Macs are not supported.**
+**How it works:** a small window (Swift) around a local web page, driven by Python and Meta's open HTDemucs model (80 MB, bundled). Packaged as `ChoirPractice.app` and a `.dmg` of about 216 MB (the app is named "Choir Practice" in Applications) for Apple silicon Macs, **built for macOS 13 (Ventura) or newer**, but it has **never been run on macOS 13 to 25** (tested only on macOS 26). **Intel Macs are not supported.**
 
 **Honest limits**
 - The singers come out as **one blob**. There is **no soprano, alto, tenor, bass split**.
 - Quality: the owner listened to **two songs** and said both sound decent (2026-12-22, recorded in [real song run](docs/results/real_song_run.md)). That is one person's ear, no formal listening test.
 - Speed and memory were measured on a 16 GB MacBook, **not** on an 8 GB Mac mini yet. A 4-minute song took about 45 seconds to 2 minutes there (the slower time was on a busy computer).
-- **Not tested:** Cancel timing in the window, M4A import in the packaged app (unless the smoke test below says otherwise), window drag and drop, the real Gatekeeper dialogs, macOS 13 to 25.
+- MP3 and M4A import were tested in the packaged engine with generated 12 s clips (`scripts/smoke_app.py`), not with real songs.
+- **Not tested:** Cancel timing in the window, window drag and drop, the real Gatekeeper dialogs, macOS 13 to 25.
 - The app is **ad-hoc signed, not notarized** (no paid Apple account), so first launch needs the "Open Anyway" steps.
 - No MP3 export.
 

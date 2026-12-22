@@ -21,7 +21,7 @@ To check the download is not damaged, compare the SHA-256 number in `SHA256SUMS.
 - Splitting a song takes a few minutes. On the developer's MacBook, a 4-minute song took about 45 seconds to 2 minutes (the slower time was while the computer was busy). A Mac mini with 8 GB may take longer. It has not been timed on one yet.
 - Close other apps first. With 8 GB of memory, the app asks you to close other apps if your Mac is too busy.
 - Splitting leaves small leftovers of the voice or the band. The owner listened to two songs and said both sound decent (one person's ear, no formal test).
-- No MP3 export (WAV and M4A only). Importing M4A and MP3 files was tested with generated clips (see the review fixes report).
+- No MP3 export (WAV and M4A only). Importing MP3 and M4A files was tested with generated 12-second clips in the packaged engine, not with real songs.
 - Not signed or notarized by Apple (see above).
 
 ## Not included
