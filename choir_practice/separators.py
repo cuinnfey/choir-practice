@@ -21,6 +21,7 @@ from typing import Callable, Dict, Optional
 import numpy as np
 
 from .audio import SR, ChoirError, OverlapAdd, WavReader, WavWriter, to_stereo
+from .model_download import download_htdemucs
 from .synth import STEMS, TRUTH_SUFFIX
 
 Progress = Optional[Callable[[float, str], None]]
@@ -109,10 +110,10 @@ def check_disk_gate(min_free_gb: float = DISK_GATE_GB, path: str = DATA_VOLUME) 
 
 
 class HtdemucsSeparator(Separator):
-    """HTDemucs (Hybrid Transformer Demucs, Meta/Facebook Research, MIT licence).
+    """HTDemucs (Hybrid Transformer Demucs, Meta/Facebook Research). The demucs code is MIT; the weights
+    have no licence granted (see THIRD_PARTY_NOTICES.md). They are downloaded on first use.
 
-    Written against the public `demucs` package API but NOT run in milestone 1: nothing is
-    downloaded until the owner allows it. Works in chunks (default 60 s with 2 s cross-fade) and
+    Written against the public `demucs` package API. The weights are downloaded once on first use. Works in chunks (default 60 s with 2 s cross-fade) and
     streams each stem to disk, so peak memory is about one chunk plus the model.
     `model_name` can be "htdemucs" (default) or "htdemucs_ft" (fine-tuned, about 4x slower).
     Output stems: drums, bass, other, vocals.
@@ -125,7 +126,8 @@ class HtdemucsSeparator(Separator):
     def __init__(self, model_name: str = "htdemucs", device: str | None = None,
                  chunk_s: float = 60.0, overlap_s: float = 2.0, allow_download: bool = False,
                  min_free_gb: float = DISK_GATE_GB, min_free_mem_gb: float = MIN_FREE_MEM_GB,
-                 apply_fn=None, sources=None):
+                 apply_fn=None, sources=None, opener=None):
+        self._opener = opener
         self.model_name = model_name
         self.device = device
         self.chunk_s = chunk_s
@@ -139,22 +141,33 @@ class HtdemucsSeparator(Separator):
             self.id = model_name
             self.label = f"{model_name} (on this Mac)"
 
+    def cache_root(self) -> Path:
+        import os
+        return Path(os.environ.get("HF_HUB_CACHE") or
+                    Path(os.environ.get("HF_HOME", Path.home() / ".cache" / "huggingface")) / "hub")
+
     def weights_cached(self) -> bool:
         # demucs 4.1 keeps weights in the standard HuggingFace cache, repo adefossez/HTDemucs
         # (htdemucs_ft: adefossez/HTDemucs-ft). Folder name is models--<owner>--<repo>.
-        import os
-        root = Path(os.environ.get("HF_HUB_CACHE") or
-                    Path(os.environ.get("HF_HOME", Path.home() / ".cache" / "huggingface")) / "hub")
+        root = self.cache_root()
         repo = "HTDemucs" if self.model_name == "htdemucs" else "HTDemucs-" + self.model_name.split("_", 1)[1]
         snaps = root / f"models--adefossez--{repo}" / "snapshots"
         return snaps.is_dir() and any(snaps.rglob("*.safetensors"))
 
-    def _prepare(self):
+    def _prepare(self, progress=None):
         if self._apply_fn is not None:
             return self._apply_fn, self._sources
         import os
-        if self.weights_cached():  # weights are here: do not even check the network
-            os.environ.setdefault("HF_HUB_OFFLINE", "1")
+        if not self.weights_cached():
+            if not self.allow_download:
+                raise ChoirError(
+                    "The splitting model has not been downloaded, and downloading is switched off.")
+            if self.model_name != "htdemucs":
+                raise ChoirError(f"I can only download the 'htdemucs' model, not '{self.model_name}'.")
+            check_disk_gate(self.min_free_gb)
+            # the app's only network use: one download of the 80 MB weights, hash-checked
+            download_htdemucs(self.cache_root(), progress, self._opener)
+        os.environ.setdefault("HF_HUB_OFFLINE", "1")  # weights are here: never look at the network
         try:
             import torch
             from demucs.apply import apply_model
@@ -163,12 +176,6 @@ class HtdemucsSeparator(Separator):
             raise ChoirError(
                 "The HTDemucs splitting engine is not installed. This needs the 'demucs' and "
                 "'torch' packages (several GB). Ask the project owner to set it up.") from e
-        if not self.weights_cached():
-            if not self.allow_download:
-                raise ChoirError(
-                    "The splitting model has not been downloaded, and downloading is switched off. "
-                    "The owner must turn on 'allow model download' first.")
-            check_disk_gate(self.min_free_gb)
         # "hf://" = Hugging Face cache only. Plain get_model(name) silently falls back to a download
         # from the legacy Meta server when the cache is not found; this app must never do that.
         model = get_model("hf://" + self.model_name)
@@ -188,7 +195,7 @@ class HtdemucsSeparator(Separator):
 
     def separate(self, song, out_dir, progress=None):
         check_memory_gate(self.min_free_mem_gb)
-        apply, sources = self._prepare()
+        apply, sources = self._prepare(progress)
         out_dir = Path(out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         with WavReader(song) as r:

@@ -150,6 +150,7 @@ let t0=0, songSecs=0, lastSaved="";
 function mins(s){ const m=Math.max(1,Math.round(s/60)); return m===1?"about 1 minute":"about "+m+" minutes"; }
 function eta(j){
   if(j.kind!=="open"||j.state!=="running") return "";
+  if((j.message||"").startsWith("First time only")) return "This only happens once. It needs the internet.";
   const el=(Date.now()-t0)/1000;
   if(j.progress>=0.2 && el>10) return "This takes "+mins(el/j.progress*(1-j.progress))+" more.";
   if(songSecs>0) return "This takes "+mins(songSecs*0.6+20)+".";
