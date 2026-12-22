@@ -144,6 +144,17 @@ def main():
         print("export:", s["state"], s["error"], s["result"])
         files = sorted(x.name for x in folder.glob("*"))
         print("saved files:", files, "stems:", meta["stems"])
+        # "Make all practice tracks" through the real engine: 8 files, one folder named after the song
+        st, j = call("POST", "/api/export_all", {"format": "wav", "folder": str(folder)})
+        assert st == 200, j
+        while True:
+            s = call("GET", "/api/state")[1]["job"]
+            if s["state"] != "running":
+                break
+            time.sleep(0.3)
+        all_files = sorted(x.name for x in (s["result"] or {"folder": str(folder)}) and Path(s["result"]["folder"]).glob("*.wav"))
+        print("make all:", s["state"], s["error"], len(all_files), "files:", all_files)
+        assert s["state"] == "done" and len(all_files) == 8, s
         # MP3 and M4A import: short synthetic clips (never a real song). afconvert cannot write MP3, so the
         # dev venv's lameenc makes it; lameenc is not in the app.
         extra_ok = True
