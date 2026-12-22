@@ -56,7 +56,7 @@ def _validate(total_s, start_s, end_s, semitones, tempo):
             f"The section must start before it ends, and stay inside the song "
             f"(0:00 to {clock(total_s)}).")
     if end_s - start_s < 0.5:
-        raise ChoirError("That section is too short. Please pick at least a second.")
+        raise ChoirError("That section is too short. Please pick at least half a second.")
     if not -MAX_SEMITONES <= semitones <= MAX_SEMITONES:
         raise ChoirError(f"Key change must be between -{MAX_SEMITONES} and +{MAX_SEMITONES} steps.")
     if not MIN_TEMPO <= tempo <= MAX_TEMPO:
@@ -65,7 +65,23 @@ def _validate(total_s, start_s, end_s, semitones, tempo):
 
 
 def _safe(s: str) -> str:
-    return re.sub(r"[^\w\-+%. ()]", "_", s).strip() or "song"
+    """A file or folder name that stays inside its folder: odd characters become '_', leading dots go (no '..', no hidden file)."""
+    return re.sub(r"[^\w\-+%. ()]", "_", s).strip().lstrip(".").strip() or "song"
+
+
+SONG_CHARS = 80          # the song part of a file name is cut to this many characters
+MAX_NAME_BYTES = 185     # whole name; with ".wav" and " (99)" it stays below 200 (macOS allows 255)
+
+
+def fit_name(song: str, rest: str) -> str:
+    """'<song> - <rest>' as a safe name. The song part is cut to 80 characters, then until the whole name fits in 185 bytes
+    (a CJK character is 3 bytes)."""
+    song = _safe(song)[:SONG_CHARS]
+    tail = f" - {rest}"
+    while len((song + tail).encode()) > MAX_NAME_BYTES and len(song) > 1:
+        song = song[:-1]
+    name = _safe(song + tail)
+    return name.encode()[:MAX_NAME_BYTES].decode("utf-8", "ignore").strip() if len(name.encode()) > MAX_NAME_BYTES else name
 
 
 def unique_path(folder: Path, name: str, ext: str) -> Path:
@@ -186,7 +202,7 @@ def export_all(stem_paths: Dict[str, str], song_name: str, folder: Path, start_s
     saved = []
     try:
         for i, (label, st) in enumerate(plan):
-            name = _safe(f"{song_name} - {describe(label, semitones, tempo, section)}")
+            name = fit_name(song_name, describe(label, semitones, tempo, section))
             out = unique_path(target, name, "." + fmt)
             msg = f"Saving {i + 1} of {len(plan)}"
             prog(i / len(plan), msg)

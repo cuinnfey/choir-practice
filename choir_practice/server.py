@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .audio import SR, ChoirError, WavReader, import_audio
 from .config import Settings
-from .export import describe, export_all, export_mix, preset, unique_path, _safe
+from .export import describe, export_all, export_mix, fit_name, preset, unique_path, _safe
 from .guard import CLOUD_WARNING, separate_song
 from .mixer import settings_from_dict
 from . import updater
@@ -107,6 +107,8 @@ class App:
         self.app_version = os.environ.get("CHOIR_APP_VERSION", "")      # set by the window program
         self.app_path = Path(os.environ["CHOIR_APP_PATH"]) if os.environ.get("CHOIR_APP_PATH") else None
         self._update_info = None
+        if self.app_path:
+            updater.cleanup_backup(self.app_path)       # an old backup that nothing removed (the swap script died)
 
     # ---- project state
     def meta(self):
@@ -134,6 +136,7 @@ class App:
             "first_run": not (self.settings.home / "welcomed").exists(),
             "update": {"enabled": bool(self.app_version and self.app_path), "version": self.app_version,
                        "folder": str(self.app_path.parent) if self.app_path else ""},
+            "notice": updater.read_notice(),      # set by update_swap.sh after it put the old version back
         }
 
     # ---- updates (the window program does the swap; see updater.py)
@@ -154,6 +157,12 @@ class App:
         updater.check_can_install(self.app_path)
         self.job.start("update", lambda prog: updater.stage(
             info, self.app_path, self.settings.home / "update", prog))
+
+    def started(self):
+        """The page loaded and read /api/state: tell update_swap.sh the new app works, then drop the old backup."""
+        if self.app_version and self.app_path:
+            updater.mark_started(self.app_version)
+            updater.cleanup_backup(self.app_path)
 
     def welcomed(self):
         (self.settings.home / "welcomed").write_text("1")
@@ -276,7 +285,7 @@ class App:
         label = _safe(str(body.get("label") or "practice"))[:40]
         sec = _safe(str(body["section_name"]))[:30] if body.get("section_name") else None   # _safe("") would give "song"
         semis, tempo = float(body.get("semitones", 0) or 0), float(body.get("tempo", 1) or 1)
-        name = _safe(f"{m['name']} - {describe(label, semis, tempo, sec)}")
+        name = fit_name(m["name"], describe(label, semis, tempo, sec))
 
         def work(prog):
             out = unique_path(folder, name, "." + fmt)
@@ -410,6 +419,10 @@ def make_handler(app: App):
                     app.update_download()
                 elif u.path == "/api/cancel":
                     app.job.cancel()
+                elif u.path == "/api/started":
+                    app.started()
+                elif u.path == "/api/notice_seen":
+                    updater.clear_notice()
                 elif u.path == "/api/welcomed":
                     app.welcomed()
                 elif u.path == "/api/open_folder":
@@ -452,7 +465,7 @@ def make_handler(app: App):
             up = app.settings.home / "uploads"
             shutil.rmtree(up, ignore_errors=True)
             up.mkdir(parents=True)
-            tmp = up / _safe(name)
+            tmp = up / (_safe(Path(name).stem) + re.sub(r"[^\w.]", "_", Path(name).suffix))   # keeps ".mp3" even for a song called ".."
             left = n
             with open(tmp, "wb") as f:
                 while left > 0:
