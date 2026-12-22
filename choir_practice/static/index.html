@@ -135,7 +135,11 @@ let song = null, st = {}, sec = null, semis = 0, label = "Practice mix", busy = 
 
 function err(m){ const e=$("#err"); e.textContent=m||""; e.style.display=m?"block":"none"; if(m) e.scrollIntoView({block:"nearest"}); }
 function ok(m){ const e=$("#ok"); e.textContent=m||""; e.style.display=m?"block":"none"; }
-function fmt(s){ s=Math.round(s); return Math.floor(s/60)+":"+String(s%60).padStart(2,"0"); }
+function fmt(s){ s=Math.floor(s+1e-9); return Math.floor(s/60)+":"+String(s%60).padStart(2,"0"); }
+// Whole-song and section times are shown rounded down; the exact value is kept so nothing is cut or overshoots.
+const exact={from:null,to:null};
+function setT(id,v){ $("#"+id).value=fmt(v); exact[id]={text:$("#"+id).value,v}; }
+function getT(id){ const t=$("#"+id).value, e=exact[id]; return e&&e.text===t.trim()?e.v:parse(t); }
 function parse(t){ t=t.trim(); const m=t.match(/^(\d+):(\d{1,2})(\.\d+)?$/); if(m) return +m[1]*60+ +m[2]+(+(m[3]||0)); if(/^\d+(\.\d+)?$/.test(t)) return +t; return NaN; }
 let upAbort = null;   // set while a song is being sent to the app, so Cancel can stop the sending
 async function post(url, body, raw, signal){
@@ -196,10 +200,10 @@ function buildSong(){
   st = {}; song.stems.forEach(n=>st[n]={mute:false,solo:false,volume:1});
   $("#songline").textContent = `Open: ${song.name}, ${fmt(song.seconds)} long.`;
   ["s2","s3","s4","s5"].forEach(i=>$("#"+i).hidden=false);
-  $("#to").value = fmt(song.seconds); $("#from").value="0:00"; sec=null; label="Everything";
+  setT("to",song.seconds); setT("from",0); sec=null; label="Everything";
   const sb=$("#secbtns"); sb.innerHTML="";
   (song.sections||[]).forEach(x=>{ const b=document.createElement("button"); b.textContent=x.name+" ("+fmt(x.start)+"–"+fmt(x.end)+")";
-    b.onclick=()=>{ sec=x.name; $("#from").value=fmt(x.start); $("#to").value=fmt(x.end); mark(b); }; sb.appendChild(b); });
+    b.onclick=()=>{ sec=x.name; setT("from",x.start); setT("to",x.end); mark(b); }; sb.appendChild(b); });
   mark($("#whole")); drawParts();
 }
 function mark(b){ document.querySelectorAll("#s3 button").forEach(x=>x.classList.remove("on")); b.classList.add("on"); }
@@ -218,7 +222,7 @@ function drawParts(){
   });
 }
 function body(){
-  const a=parse($("#from").value), b=parse($("#to").value);
+  const a=getT("from"), b=getT("to");
   if(isNaN(a)||isNaN(b)) throw new Error("Please type the times like 1:30 (minutes:seconds).");
   return {stems:st,start:a,end:b,semitones:semis,tempo:$("#tempo").value/100,label,section_name:sec||"",
           format:$("#fmt").value};
@@ -248,7 +252,7 @@ $("#showfile").onclick=async()=>{ try{ await post("/api/open_folder",{path:lastS
 $("#provider").onchange=e=>{ const on=e.target.value==="replicate"||e.target.value==="lalal"; $("#warn").hidden=!on; $("#warntext").textContent=warning; };
 document.querySelectorAll("[data-preset]").forEach(b=>b.onclick=async()=>{
   try{ const r=await post("/api/preset",{name:b.dataset.preset}); Object.keys(r).forEach(k=>st[k]=r[k]); label=b.textContent; drawParts(); }catch(e){err(e.message);} });
-$("#whole").onclick=()=>{ sec=null; $("#from").value="0:00"; $("#to").value=fmt(song.seconds); mark($("#whole")); };
+$("#whole").onclick=()=>{ sec=null; setT("from",0); setT("to",song.seconds); mark($("#whole")); };
 $("#tempo").oninput=e=>$("#tempoval").textContent=e.target.value+"%";
 $("#up").onclick=()=>{ if(semis<12){semis++; keytext();} };
 $("#down").onclick=()=>{ if(semis>-12){semis--; keytext();} };

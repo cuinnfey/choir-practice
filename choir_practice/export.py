@@ -34,20 +34,34 @@ def preset(name: str, stems) -> Dict[str, StemSetting]:
     return s
 
 
+def clock(s: float) -> str:
+    """m:ss, rounded DOWN, so a time shown is never later than the real time."""
+    s = int(s + 1e-9)
+    return f"{s // 60}:{s % 60:02d}"
+
+
+# A time typed or shown as whole seconds can be up to 1 s past the real end (2:30 for a 2:29.6 song).
+END_SLACK_S = 1.0
+
+
 def _validate(total_s, start_s, end_s, semitones, tempo):
+    """Return the end time to use. An end at, or slightly past, the song end becomes the song end."""
     if end_s is None:
         end_s = total_s
-    if start_s < 0 or end_s > total_s + 0.01 or end_s <= start_s:
+    if end_s > total_s + END_SLACK_S or start_s >= total_s + END_SLACK_S:
+        raise ChoirError(f"That is after the end of the song. The song is {clock(total_s)}.")
+    end_s = min(end_s, total_s)
+    if start_s < 0 or start_s >= total_s or end_s <= start_s:
         raise ChoirError(
             f"The section must start before it ends, and stay inside the song "
-            f"(0:00 to {int(total_s // 60)}:{int(total_s % 60):02d}).")
+            f"(0:00 to {clock(total_s)}).")
     if end_s - start_s < 0.5:
         raise ChoirError("That section is too short. Please pick at least a second.")
     if not -MAX_SEMITONES <= semitones <= MAX_SEMITONES:
         raise ChoirError(f"Key change must be between -{MAX_SEMITONES} and +{MAX_SEMITONES} steps.")
     if not MIN_TEMPO <= tempo <= MAX_TEMPO:
         raise ChoirError(f"Speed must be between {int(MIN_TEMPO * 100)}% and {int(MAX_TEMPO * 100)}%.")
-    return min(end_s, total_s)
+    return end_s
 
 
 def _safe(s: str) -> str:
@@ -83,7 +97,7 @@ def export_mix(stem_paths: Dict[str, str], settings: Dict[str, StemSetting], out
     total_frames = min(frames)
     total_s = total_frames / SR
     end_s = _validate(total_s, start_s, end_s, semitones, tempo)
-    a, b = int(start_s * SR), int(end_s * SR)
+    a, b = int(round(start_s * SR)), min(total_frames, int(round(end_s * SR)))
     gains = effective_gains(settings)
     if not any(g > 0 for g in gains.values()):
         raise ChoirError("Every part is muted, so the file would be silent. Turn one on.")
