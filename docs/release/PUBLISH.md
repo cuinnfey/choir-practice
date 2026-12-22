@@ -2,6 +2,8 @@
 
 The existing tags `v0.1.0` and `v0.1.1` stay as they are. Do not move or delete them.
 
+Version 0.1.2 is the first one with the in-app updater (it reads this release's `.dmg` and `SHA256SUMS.txt`, so **both must be attached** and the dmg name must stay `ChoirPractice-<version>-arm64.dmg`). Earlier versions have no updater, so she installs 0.1.2 by hand once; later releases reach her through **Check for updates**. Do not mark a release as pre-release or draft if she should get it: the app only looks at the latest normal release.
+
 Before you start: check the checksum: `cd dist && shasum -a 256 -c SHA256SUMS.txt`
 
 Files to attach are in `dist/`:

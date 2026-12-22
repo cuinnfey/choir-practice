@@ -1,0 +1,23 @@
+{
+ "badsum": {
+  "job": {
+   "state": "error",
+   "error": "The new version I downloaded did not match its checksum, so I threw it away. Nothing was changed. Please try again later."
+  },
+  "still_version": "0.1.1-test",
+  "app_still_running": true,
+  "leftover_files": []
+ },
+ "good": {
+  "old_quit": true,
+  "swapped_to": "0.1.2-test",
+  "backup_seen": true,
+  "new_running": true,
+  "new_engine_reports": "0.1.2-test",
+  "backup_removed": true,
+  "leftover_hidden_files": [],
+  "update_log": [
+   "2026-12-22 12:43:56 swapped /Users/cuinnfey/.kiro/crew/scratch/e6e4181d/choir_e2e_yaeplqa4/Apps/Choir Practice.app (old kept as /Users/cuinnfey/.kiro/crew/scratch/e6e4181d/choir_e2e_yaeplqa4/Apps/.Choir Practice.previous.app)"
+  ]
+ }
+}

@@ -55,7 +55,7 @@ More: [known failure cases](docs/failure-cases.md), [next steps](docs/next-steps
 | [Third-party notices](THIRD_PARTY_NOTICES.md) | licences of everything inside |
 
 ## For the teacher
-Read the [install guide](docs/INSTALL_ON_MAC.html) and the [one-page guide](docs/teacher_guide.md). The teacher downloads the `.dmg` from the project's GitHub release page (the guide's Part 0 shows how). The app needs the internet once, for the model download. It is for personal practice use.
+Read the [install guide](docs/INSTALL_ON_MAC.html) and the [one-page guide](docs/teacher_guide.md). The teacher downloads the `.dmg` from the project's GitHub release page (the guide's Part 0 shows how). The app needs the internet once for the model download, and (0.1.2 and later) about once a day for a quiet check for a newer version. **Check for updates** in the window updates the app itself ([how it works and how it was tested](docs/results/updater_report.md)). It is for personal practice use.
 
 ## For developers
 ```
