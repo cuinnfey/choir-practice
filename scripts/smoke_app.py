@@ -1,0 +1,143 @@
+"""Run the built engine like a user's Mac would, with a bare environment and no network, on a short clip.
+
+  python3 scripts/smoke_app.py /path/to/ChoirPractice.app [seconds]
+
+What it does: copies the app to a fresh folder, starts Contents/Resources/engine/choir-engine with
+`env -i` (only HOME and a minimal PATH), inside macOS `sandbox-exec` that denies all network except
+this Mac's own loopback. Uploads a generated clip (not the demo mode), waits for the split, saves a
+mix, then stops the engine and checks that nothing is left running. Prints peak memory (sum of the
+engine's resident memory, sampled every 0.5 s) and timings. Only its own process ids are touched.
+"""
+import http.client
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from choir_practice.synth import make_demo_song  # noqa: E402
+
+SANDBOX = '(version 1)(allow default)(deny network*)(allow network* (local ip "localhost:*"))(allow network* (remote ip "localhost:*"))'
+
+
+def rss_mb(pid):
+    """Resident memory of one process in MB, from libproc (PROC_PIDTASKINFO); 0 if it is gone."""
+    import ctypes
+    buf = (ctypes.c_uint64 * 12)()
+    n = ctypes.CDLL("/usr/lib/libproc.dylib").proc_pidinfo(int(pid), 4, 0, buf, ctypes.sizeof(buf))
+    return buf[1] / 1048576 if n > 0 else 0.0
+
+
+def main():
+    app_src = Path(sys.argv[1]).resolve()
+    secs = float(sys.argv[2]) if len(sys.argv) > 2 else 30.0
+    work = Path(tempfile.mkdtemp(prefix="choir_smoke_", dir=Path.home()))
+    try:
+        t = time.time()
+        shutil.copytree(app_src, work / "ChoirPractice.app", symlinks=True)
+        print(f"copied app in {time.time() - t:.1f}s")
+        home = work / "home"
+        home.mkdir()
+        clip = make_demo_song(work / "clip", seconds=secs, name="practice_clip")
+        engine = work / "ChoirPractice.app/Contents/Resources/engine/choir-engine"
+        base = ["/usr/bin/env", "-i", f"HOME={home}", "PATH=/usr/bin:/bin", str(engine), "--port", "0", "--watch-parent"]
+        probe = subprocess.run(["/usr/bin/sandbox-exec", "-p", SANDBOX, "/usr/bin/true"], capture_output=True)
+        sandboxed = probe.returncode == 0
+        print("network sandbox:", "ON (all but loopback denied)" if sandboxed else
+              "NOT AVAILABLE here (nested sandbox); watching sockets with lsof instead")
+        cmd = (["/usr/bin/sandbox-exec", "-p", SANDBOX] if sandboxed else []) + base
+        remote = set()
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        port = None
+        errlines = []
+        threading.Thread(target=lambda: errlines.extend(p.stderr), daemon=True).start()
+        for line in p.stdout:
+            if line.startswith("PORT="):
+                port = int(line.strip()[5:])
+                break
+        assert port, "engine did not report a port: " + "".join(errlines)[:500]
+        pids = {p.pid}
+        peak = [0.0]
+        stop = threading.Event()
+
+        def sample():
+            while not stop.is_set():
+                kids = subprocess.run(["/usr/bin/pgrep", "-P", str(p.pid)], capture_output=True, text=True).stdout.split()
+                grand = []
+                for k in kids:
+                    pids.add(int(k))
+                    grand += subprocess.run(["/usr/bin/pgrep", "-P", k], capture_output=True, text=True).stdout.split()
+                for g in grand:
+                    pids.add(int(g))
+                for x in list(pids):
+                    o = subprocess.run(["/usr/sbin/lsof", "-nP", "-a", "-i", "-p", str(x)], capture_output=True, text=True).stdout
+                    for ln in o.splitlines()[1:]:
+                        if "127.0.0.1" not in ln and "localhost" not in ln and "[::1]" not in ln:
+                            remote.add(ln.strip())
+                cur = sum(rss_mb(x) for x in pids)
+                peak[0] = max(peak[0], cur)
+                time.sleep(0.5)
+        threading.Thread(target=sample, daemon=True).start()
+
+        def call(method, path, body=None, raw=None):
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=120)
+            h = {"X-Choir": "1"}
+            data = raw
+            if body is not None:
+                data = json.dumps(body).encode()
+                h["Content-Type"] = "application/json"
+            c.request(method, path, data, h)
+            r = c.getresponse()
+            return r.status, json.loads(r.read() or b"{}")
+
+        print("state:", call("GET", "/api/state")[1]["first_run"], "(first run)")
+        t0 = time.time()
+        st, j = call("POST", "/api/upload?name=practice_clip.wav&provider=htdemucs&consent=0", raw=Path(clip).read_bytes())
+        assert st == 200, j
+        while True:
+            s = call("GET", "/api/state")[1]["job"]
+            if s["state"] != "running":
+                break
+            time.sleep(0.5)
+        split_s = time.time() - t0
+        print(f"split: state={s['state']} error={s['error']!r} in {split_s:.1f}s for a {secs:.0f}s clip")
+        if s["state"] != "done":
+            time.sleep(0.5)
+            print("ENGINE STDERR:", "".join(errlines)[-1500:])
+        assert s["state"] == "done", s
+        meta = call("GET", "/api/state")[1]["song"]
+        folder = home / "Music" / "Choir Practice"
+        st, j = call("POST", "/api/export", {"stems": {"vocals": {"mute": True, "solo": False, "volume": 1}},
+                                              "format": "wav", "folder": str(folder), "label": "Without the singers"})
+        assert st == 200, j
+        while True:
+            s = call("GET", "/api/state")[1]["job"]
+            if s["state"] != "running":
+                break
+            time.sleep(0.3)
+        print("export:", s["state"], s["error"], s["result"])
+        files = sorted(x.name for x in folder.glob("*"))
+        print("saved files:", files, "stems:", meta["stems"])
+        stop.set()
+        engine_pid = p.pid
+        # stop like the window app does (SIGTERM) and check nothing remains
+        p.terminate()
+        p.wait(timeout=15)
+        time.sleep(1.0)
+        left = [x for x in pids if subprocess.run(["/bin/kill", "-0", str(x)], capture_output=True).returncode == 0]
+        print(f"engine pid {engine_pid} exit code {p.returncode}; own processes left running: {left}")
+        print("non-loopback sockets seen:", sorted(remote) or "none")
+        print(f"PEAK memory (sum of resident memory of the engine and its children): {peak[0]:.0f} MB")
+        ok = s["state"] == "done" and bool(files) and not left and not remote
+        print("SMOKE", "PASS" if ok else "FAIL")
+        return 0 if ok else 1
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+sys.exit(main())

@@ -169,7 +169,9 @@ class HtdemucsSeparator(Separator):
                     "The splitting model has not been downloaded, and downloading is switched off. "
                     "The owner must turn on 'allow model download' first.")
             check_disk_gate(self.min_free_gb)
-        model = get_model(self.model_name)
+        # "hf://" = Hugging Face cache only. Plain get_model(name) silently falls back to a download
+        # from the legacy Meta server when the cache is not found; this app must never do that.
+        model = get_model("hf://" + self.model_name)
         model.eval()
         device = self.device or "cpu"  # shortcut: CPU only. MPS (Apple GPU) is untested; try it later
 

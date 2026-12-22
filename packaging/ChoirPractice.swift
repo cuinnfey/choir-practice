@@ -1,0 +1,118 @@
+// The window around the Choir Practice engine. One window, one engine process.
+// - starts Resources/engine/choir-engine, waits for "PORT=n", shows http://127.0.0.1:n in a web view
+// - closing the window or pressing Cmd-Q stops the engine (and the engine also exits by itself if this app dies)
+import Cocoa
+import WebKit
+
+final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate {
+    var window: NSWindow!
+    var web: WKWebView!
+    var engine: Process?
+    var port = 0
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        let cfg = WKWebViewConfiguration()
+        web = WKWebView(frame: .zero, configuration: cfg)
+        web.uiDelegate = self
+        web.navigationDelegate = self
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 780),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                          backing: .buffered, defer: false)
+        window.title = "Choir Practice"
+        window.contentView = web
+        window.center()
+        window.delegate = self
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        buildMenu()
+        web.loadHTMLString(page("Starting Choir Practice…", "This takes a few seconds."), baseURL: nil)
+        startEngine()
+    }
+
+    func buildMenu() {
+        let bar = NSMenu()
+        let appItem = NSMenuItem(); bar.addItem(appItem)
+        let m = NSMenu(); appItem.submenu = m
+        m.addItem(withTitle: "Quit Choir Practice", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let edit = NSMenuItem(); bar.addItem(edit)
+        let em = NSMenu(title: "Edit"); edit.submenu = em
+        em.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        em.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        em.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        NSApp.mainMenu = bar
+    }
+
+    func page(_ title: String, _ body: String) -> String {
+        "<body style='font:24px -apple-system;padding:60px;color:#1d2433;background:#f6f4ef'><h1>\(title)</h1><p>\(body)</p></body>"
+    }
+
+    func startEngine() {
+        let res = Bundle.main.resourcePath!
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: res + "/engine/choir-engine")
+        p.arguments = ["--port", "0", "--watch-parent"]
+        p.environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8"]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        var buf = ""
+        out.fileHandleForReading.readabilityHandler = { h in
+            let d = h.availableData
+            if d.isEmpty { return }
+            buf += String(decoding: d, as: UTF8.self)
+            if self.port == 0, let r = buf.range(of: "PORT=(\\d+)", options: .regularExpression) {
+                let n = Int(buf[r].dropFirst(5)) ?? 0
+                DispatchQueue.main.async {
+                    self.port = n
+                    self.web.load(URLRequest(url: URL(string: "http://127.0.0.1:\(n)/")!))
+                }
+            }
+        }
+        p.terminationHandler = { _ in
+            DispatchQueue.main.async {
+                if !self.quitting {
+                    self.web.loadHTMLString(self.page("Choir Practice stopped",
+                        "Please close this window and open Choir Practice again."), baseURL: nil)
+                }
+            }
+        }
+        do { try p.run(); engine = p } catch {
+            web.loadHTMLString(page("Could not start", "Please close this window and open Choir Practice again."), baseURL: nil)
+        }
+    }
+
+    var quitting = false
+
+    func stopEngine() {
+        quitting = true
+        if let e = engine, e.isRunning {
+            e.terminate()
+            let t0 = Date()
+            while e.isRunning && Date().timeIntervalSince(t0) < 5 { usleep(50_000) }
+            if e.isRunning { kill(e.processIdentifier, SIGKILL) }
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
+    func applicationWillTerminate(_ n: Notification) { stopEngine() }
+
+    // Choose-a-file button inside the page
+    func webView(_ w: WKWebView, runOpenPanelWith p: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo,
+                 completionHandler: @escaping ([URL]?) -> Void) {
+        let o = NSOpenPanel()
+        o.canChooseFiles = true; o.canChooseDirectories = false; o.allowsMultipleSelection = false
+        o.message = "Choose a song (MP3, M4A or WAV)"
+        o.begin { r in completionHandler(r == .OK ? o.urls : nil) }
+    }
+
+    func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo,
+                 completionHandler: @escaping () -> Void) {
+        let a = NSAlert(); a.messageText = m; a.runModal(); completionHandler()
+    }
+}
+
+let app = NSApplication.shared
+app.setActivationPolicy(.regular)
+let delegate = App()
+app.delegate = delegate
+app.run()
