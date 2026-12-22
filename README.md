@@ -50,6 +50,21 @@ Source files, all in `choir_practice/`: `separators.py` (interface, mock, HTDemu
 - Audio is read, mixed, changed and written **a block at a time**. A whole song's stems are never held in memory twice. Measured peak for the mock pipeline on a 4-minute song: **381 MB** ([numbers](docs/results/memory_mock.json)).
 - The real model works in 60-second chunks with a 2-second cross-fade and refuses to start if less than 3 GB of memory is free. It reached **1.67 GB** on a 30-second clip on this 16 GB MacBook. Longer songs and the 8 GB mini are **not measured**. Details: [memory and disk](docs/memory_and_disk.md).
 
+## Real song results
+
+HTDemucs was run on two real songs (private test, **song A** and **song B**; not in the repo). This MacBook (16 GB, CPU only). I cannot listen, so **quality is not judged**. Full numbers and a listening checklist: [real song run](docs/results/real_song_run.md).
+
+| | Song A | Song B |
+|---|---|---|
+| Length | 241.3 s | 261.9 s |
+| Split time | 63.6 s | 68.4 s |
+| Peak memory | 1,998 MB | 1,974 MB |
+| Settings | 60 s chunks, 2 s fade, 3 GB free-memory gate | same |
+| 4 stems on disk | 170 MB | 185 MB |
+| Stems add back to input | 33.7 dB, pass | 29.6 dB, **fail** (limit 30 dB) |
+
+Mixer on song A: accompaniment-only, vocals-forward, a 20 s loop, -2 semitones and 0.85x tempo all came out with the right length and 44.1 kHz. Mixes took 0.2 to 3.7 s. Splitting took about 0.26 times the song length. An 8 GB Mac mini is a guess only (about 1.5 to 3 minutes for a 4-minute song if it is 1.5 to 3 times slower); M1/M2 speed is **not measured**.
+
 ## Choices and why
 
 - **Key and speed use plain NumPy, no audio library.** None of librosa, Rubber Band, sox or ffmpeg is installed on the target, and each is a large or non-Python install. The cost: drums get slightly soft, and shifts beyond about ±6 steps sound rougher. Upgrade path is Rubber Band.
