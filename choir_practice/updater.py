@@ -40,11 +40,12 @@ NETWORK_ERRORS = (urllib.error.URLError, http.client.HTTPException, TimeoutError
 OFFLINE = "I could not reach the update page. Please check the internet and try again."
 BAD_DOWNLOAD = ("The new version I downloaded did not match its checksum, so I threw it away. "
                 "Nothing was changed. Please try again later.")
+DRAG_FIRST = "Please drag Choir Practice into the Applications folder first."
 STOPPED = "The download stopped. Nothing was changed. Please try again."
 
 
 # ---- versions
-_V = re.compile(r"^v?(\d+(?:\.\d+)*)(?:-(.+))?$")
+_V = re.compile(r"^[vV]?(\d+(?:\.\d+)*)(?:-(.+))?$")
 
 
 def parse_version(s: str):
@@ -77,16 +78,31 @@ def url_allowed(url: str, assets: bool = False) -> bool:
     return any(h == d or h.endswith("." + d) for d in ok)
 
 
+def _final_url_ok(first: str, final: str, assets: bool) -> bool:
+    """A redirect must land on an allowed address, and an https address never ends on plain http."""
+    if urlparse(first).scheme == "https" and urlparse(final).scheme != "https":
+        return False
+    return url_allowed(final, assets)
+
+
 def releases_url() -> str:
     env = os.environ.get("CHOIR_UPDATE_URL", "").strip()
     return env if env and url_allowed(env) else RELEASES_URL
 
 
-def _get(url, opener, timeout=15):
+def _get(url, opener, timeout=15, assets=False):
+    """Open url. The address, and the address after any redirects, must be on the allow-list (https only for GitHub)."""
+    if not url_allowed(url, assets):
+        raise ChoirError(BAD_DOWNLOAD)
     opener = opener or urllib.request.urlopen
     req = urllib.request.Request(url, headers={"User-Agent": "ChoirPractice-updater",
                                                "Accept": "application/vnd.github+json"})
-    return opener(req, timeout=timeout)
+    r = opener(req, timeout=timeout)
+    final = getattr(r, "geturl", lambda: url)()
+    if not _final_url_ok(url, final, assets):
+        r.close()
+        raise ChoirError(BAD_DOWNLOAD)
+    return r
 
 
 # ---- 1. check
@@ -94,7 +110,7 @@ def check(current: str, opener=None, now=time.time, state_file: Path | None = No
     """Ask GitHub for the newest release. `auto=True` is the quiet start-up check: at most one a day."""
     if auto and state_file and state_file.is_file():
         try:
-            if now() - float(json.loads(state_file.read_text()).get("last", 0)) < ONE_DAY:
+            if 0 <= now() - float(json.loads(state_file.read_text()).get("last", 0)) < ONE_DAY:   # a time in the future is expired
                 return {"skipped": True, "available": False}
         except (ValueError, OSError):
             pass
@@ -114,12 +130,14 @@ def check(current: str, opener=None, now=time.time, state_file: Path | None = No
         newer = is_newer(tag, current) and not rel.get("draft") and not rel.get("prerelease")
     except ValueError:
         newer = False
-    out = {"available": bool(newer), "version": tag.lstrip("v"), "current": current}
+    out = {"available": bool(newer), "version": tag.lstrip("vV"), "current": current}
     if newer:
         assets = {a.get("name"): a.get("browser_download_url") for a in rel.get("assets", [])}
-        dmg = next((n for n in assets if DMG_RE.match(str(n))), None)
+        want = f"ChoirPractice-{out['version']}-arm64.dmg"      # the dmg of THIS version, not any dmg that is attached
+        dmg = want if want in assets and DMG_RE.match(want) else None
         if not dmg or SUMS_NAME not in assets:
             out["available"] = False      # a release without the files we need is not offered
+            out["files_missing"] = True   # the page says so, instead of "you have the newest version"
         else:
             out.update(dmg_name=dmg, dmg_url=assets[dmg], sums_url=assets[SUMS_NAME])
     return out
@@ -137,6 +155,10 @@ def sha_for(sums_text: str, name: str) -> str:
 def check_can_install(app_path: Path):
     """Plain refusal, before anything is downloaded, if the app cannot be replaced where it is."""
     parent = app_path.parent
+    where = str(app_path)
+    if "/AppTranslocation/" in where or where.startswith("/Volumes/") or \
+            app_path.is_relative_to(Path.home() / "Downloads"):
+        raise ChoirError(DRAG_FIRST)
     if not os.access(parent, os.W_OK):
         raise ChoirError(f"I cannot change Choir Practice where it is now ({parent}). Please get the new version "
                          f"from {RELEASES_PAGE} and drag it over the old one yourself.")
@@ -151,7 +173,7 @@ def download(url: str, dest: Path, progress, opener=None, base=0.0, span=1.0, ex
     got = 0
     try:
         try:
-            with _get(url, opener, timeout=30) as r, open(part, "wb") as f:
+            with _get(url, opener, timeout=30, assets=True) as r, open(part, "wb") as f:
                 total = int(r.headers.get("Content-Length") or 0) or expect_size or 0
                 while True:
                     block = r.read(CHUNK)
@@ -191,7 +213,7 @@ def stage(info: dict, app_path: Path, work: Path, progress, opener=None, run=_ru
     try:
         progress(0.0, "Getting the checksum")
         try:
-            with _get(info["sums_url"], opener) as r:
+            with _get(info["sums_url"], opener, assets=True) as r:
                 sums = r.read(1_000_000).decode("utf-8", "replace")
         except NETWORK_ERRORS as e:
             raise ChoirError(OFFLINE) from e
@@ -236,3 +258,49 @@ def stage(info: dict, app_path: Path, work: Path, progress, opener=None, run=_ru
         shutil.rmtree(work, ignore_errors=True)
     progress(1.0, "Ready to restart")
     return {"staged": str(staged), "installed": str(app_path), "version": info["version"]}
+
+
+# ---- "the new app started" marker, rollback notice and the old-app backup
+def log_dir() -> Path:
+    return Path.home() / "Library" / "Logs" / "Choir Practice"      # the swap script (update_swap.sh) uses the same folder
+
+
+def mark_started(version: str, now=time.time):
+    """Called once the new app's page has loaded and answered. update_swap.sh waits for this file."""
+    d = log_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "started").write_text(json.dumps({"version": version, "time": now()}))
+
+
+def backup_path(app_path: Path) -> Path:
+    return app_path.parent / f".{app_path.stem}.previous.app"
+
+
+def cleanup_backup(app_path: Path, now=time.time) -> bool:
+    """Delete the kept old app once a start was marked after the swap, or when it is a day old. True if deleted."""
+    bak = backup_path(app_path)
+    if not bak.exists():
+        return False
+    try:
+        made = bak.stat().st_mtime          # update_swap.sh touches it at the swap
+        try:
+            marked = float(json.loads((log_dir() / "started").read_text()).get("time", 0))
+        except (OSError, ValueError, AttributeError):
+            marked = 0.0
+        if marked < made and now() - made < ONE_DAY:
+            return False
+        shutil.rmtree(bak)
+        return True
+    except OSError:
+        return False
+
+
+def read_notice() -> str:
+    try:
+        return (log_dir() / "rollback_notice.txt").read_text().strip()
+    except OSError:
+        return ""
+
+
+def clear_notice():
+    (log_dir() / "rollback_notice.txt").unlink(missing_ok=True)

@@ -71,7 +71,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
                 DispatchQueue.main.async {
                     self.port = n
                     self.web.load(URLRequest(url: URL(string: "http://127.0.0.1:\(n)/")!))
-                    self.removeOldBackup()
                 }
             }
         }
@@ -96,11 +95,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         }
     }
 
-    // The new version has started once: the old app that the updater kept as a backup is no longer needed.
-    func removeOldBackup() {
-        let inst = Bundle.main.bundleURL
-        let bak = inst.deletingLastPathComponent().appendingPathComponent(".\(inst.deletingPathExtension().lastPathComponent).previous.app")
-        try? FileManager.default.removeItem(at: bak)
+    // The old app that the updater kept as a backup is removed by update_swap.sh once the new page has loaded
+    // (the engine writes the "started" marker), or by the engine at its next start if it is a day old.
+    func installFailedAlert() {
+        let a = NSAlert(); a.messageText = "I could not install the update."
+        a.informativeText = "Nothing was changed. Please try again later."; a.runModal()
     }
 
     // The page says "install": run the swap script (a copy in a temp folder, because the app is about to be replaced), then quit.
@@ -113,14 +112,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         try? FileManager.default.removeItem(at: tmp)
         guard FileManager.default.fileExists(atPath: staged.path),
               (try? FileManager.default.copyItem(at: script, to: tmp)) != nil else {
-            let a = NSAlert(); a.messageText = "I could not install the update."
-            a.informativeText = "Nothing was changed. Please try again later."; a.runModal(); return
+            installFailedAlert(); return
         }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
         p.arguments = [tmp.path, String(getpid()), inst.path, staged.path]
         p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
-        do { try p.run() } catch { return }
+        do { try p.run() } catch { installFailedAlert(); return }
         confirmedQuit = true
         NSApp.terminate(nil)
     }
