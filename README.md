@@ -46,7 +46,7 @@ cd choir-practice
 ./start.sh          # opens http://localhost:8765 ; Control-C to stop
 ```
 
-`start.sh` uses the private `.venv` folder if it exists, otherwise any `python3` that has numpy, otherwise it creates `.venv` and installs numpy (about 15 MB). Click **Try the demo song**. Run the tests with `PYTHONPATH=. python3 -m unittest discover -s tests`. A [60-second demo script](docs/demo_script.md) and a [one-page guide for the teacher](docs/teacher_guide.md) are in `docs/`.
+`start.sh` uses the private `.venv` folder if it exists, otherwise any `python3` that has numpy, otherwise it creates `.venv` and installs numpy (about 15 MB). Click **Try the demo song**. Run the tests with `PYTHONPATH=. python3 -m unittest discover -s tests`. A [60-second demo script](docs/demo-script.md) and a [one-page guide for the teacher](docs/teacher_guide.md) are in `docs/`.
 
 ## What it does
 
@@ -128,4 +128,4 @@ Section end before start, too short, past the end of the song; key or speed out 
 4. Only if wanted: switch on one online provider with a tiny spend cap, then measure it.
 5. Later stretch: transcription with confidence labels.
 
-Licence of this repo's code: none chosen yet (owner's call). Model weights have their own licence, **not checked yet**.
+The code in this repo is MIT licensed (see [LICENSE](LICENSE)). The model weights are **not** in this repository; they are only inside the built app. Their licence is **not yet confirmed**, so the built app is shared privately until it is.
