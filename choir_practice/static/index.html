@@ -119,8 +119,7 @@
     <button class="primary" id="listen">Listen to this</button>
     <audio id="player" controls></audio>
     <hr style="border:0;border-top:1px solid var(--rim);margin:18px 0">
-    <label for="folder" class="small">Save into this folder</label>
-    <input type="text" id="folder">
+    <p class="small">Your tracks are saved in: <b>Music / Choir Practice</b></p>
     <div class="pair" style="margin-top:8px"><label for="fmt">File type</label>
       <select id="fmt" style="max-width:300px"><option value="wav">WAV (best quality, big file)</option><option value="m4a">M4A (smaller file)</option></select></div>
     <button class="primary" id="save">Save practice track</button>
@@ -138,8 +137,9 @@ function err(m){ const e=$("#err"); e.textContent=m||""; e.style.display=m?"bloc
 function ok(m){ const e=$("#ok"); e.textContent=m||""; e.style.display=m?"block":"none"; }
 function fmt(s){ s=Math.round(s); return Math.floor(s/60)+":"+String(s%60).padStart(2,"0"); }
 function parse(t){ t=t.trim(); const m=t.match(/^(\d+):(\d{1,2})(\.\d+)?$/); if(m) return +m[1]*60+ +m[2]+(+(m[3]||0)); if(/^\d+(\.\d+)?$/.test(t)) return +t; return NaN; }
-async function post(url, body, raw){
-  const r = await fetch(url,{method:"POST",headers:{"X-Choir":"1",...(raw?{}:{"Content-Type":"application/json"})},body:raw?body:JSON.stringify(body||{})});
+let upAbort = null;   // set while a song is being sent to the app, so Cancel can stop the sending
+async function post(url, body, raw, signal){
+  const r = await fetch(url,{method:"POST",signal,headers:{"X-Choir":"1",...(raw?{}:{"Content-Type":"application/json"})},body:raw?body:JSON.stringify(body||{})});
   const j = await r.json().catch(()=>({error:"I did not get an answer. Is the app still running?"}));
   if(!r.ok) throw new Error(j.error||"Something went wrong.");
   return j;
@@ -172,8 +172,8 @@ async function run(kind, start){
   try{ await start(); const {s,j} = await poll();
     if(j.state==="error"){ err(j.error); }
     else if(j.state==="cancelled"){ ok(j.error); await refresh(s); } else { await refresh(s); finished(kind,j); }
-  }catch(e){ err(e.message); }
-  setBusy(false);
+  }catch(e){ if(e.name==="AbortError"){ ok("Stopped. Nothing was saved."); } else err(e.message); }
+  upAbort=null; setBusy(false);
 }
 function finished(kind,j){
   if(kind==="open" && song && song.notice) ok(song.notice);
@@ -183,7 +183,6 @@ function finished(kind,j){
 async function refresh(s){
   s = s || await (await fetch("/api/state")).json();
   cloudOn = s.cloud.enabled; warning = s.cloud.warning;
-  if(!$("#folder").value) $("#folder").value = s.default_folder;
   const sel=$("#provider"); if(!sel.options.length){
     s.providers.filter(p=>!p.online||s.cloud.enabled).forEach(p=>sel.add(new Option(p.label,p.id)));
     sel.value="htdemucs"; $("#cloudbox").hidden = !s.cloud.enabled; }
@@ -221,7 +220,7 @@ function body(){
   const a=parse($("#from").value), b=parse($("#to").value);
   if(isNaN(a)||isNaN(b)) throw new Error("Please type the times like 1:30 (minutes:seconds).");
   return {stems:st,start:a,end:b,semitones:semis,tempo:$("#tempo").value/100,label,section_name:sec||"",
-          format:$("#fmt").value,folder:$("#folder").value};
+          format:$("#fmt").value};
 }
 function keytext(){ $("#keyval").textContent = semis===0?"same":(semis>0?"+":"")+semis; }
 
@@ -233,16 +232,17 @@ function openSong(f){
   const p=$("#provider").value||"htdemucs", c=$("#consent").checked?1:0;
   songSecs=Math.max(30, f.size/(/\.wav$/i.test(f.name)?176400:20000));  // quick guess; the real number replaces it
   const a=new Audio(URL.createObjectURL(f)); a.onloadedmetadata=()=>{ if(isFinite(a.duration)) songSecs=a.duration; };
-  run("open",()=>post(`/api/upload?name=${encodeURIComponent(f.name)}&provider=${p}&consent=${c}`,f,true)); }
+  run("open",()=>{ upAbort=new AbortController();
+    return post(`/api/upload?name=${encodeURIComponent(f.name)}&provider=${p}&consent=${c}`,f,true,upAbort.signal).finally(()=>{ upAbort=null; }); }); }
 $("#file").onchange=e=>{ openSong(e.target.files[0]); e.target.value=""; };
 const dz=$("#drop");
 ["dragenter","dragover"].forEach(n=>dz.addEventListener(n,e=>{e.preventDefault(); dz.classList.add("over");}));
 ["dragleave","drop"].forEach(n=>dz.addEventListener(n,e=>{e.preventDefault(); dz.classList.remove("over");}));
 dz.addEventListener("drop",e=>{ if(!busy) openSong(e.dataTransfer.files[0]); });
 ["dragover","drop"].forEach(n=>document.addEventListener(n,e=>e.preventDefault()));  // a miss must not open the file in the window
-$("#cancel").onclick=async()=>{ $("#cancel").disabled=true; $("#cancel").textContent="Stopping… (up to a minute)"; try{ await post("/api/cancel"); }catch(e){} };
+$("#cancel").onclick=async()=>{ if(upAbort){ upAbort.abort(); return; } $("#cancel").disabled=true; $("#cancel").textContent="Stopping… (up to a minute)"; try{ await post("/api/cancel"); }catch(e){} };
 $("#gotit").onclick=async()=>{ $("#welcome").hidden=true; try{ await post("/api/welcomed"); }catch(e){} };
-$("#openfolder").onclick=async()=>{ try{ await post("/api/open_folder",{path:$("#folder").value}); }catch(e){err(e.message);} };
+$("#openfolder").onclick=async()=>{ try{ await post("/api/open_folder",{}); }catch(e){err(e.message);} };
 $("#showfile").onclick=async()=>{ try{ await post("/api/open_folder",{path:lastSaved}); }catch(e){err(e.message);} };
 $("#provider").onchange=e=>{ const on=e.target.value==="replicate"||e.target.value==="lalal"; $("#warn").hidden=!on; $("#warntext").textContent=warning; };
 document.querySelectorAll("[data-preset]").forEach(b=>b.onclick=async()=>{

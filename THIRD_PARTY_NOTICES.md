@@ -1,7 +1,7 @@
 # Third-party notices
 
 Choir Practice (the Mac app) contains the software and model below. Each keeps its own licence.
-Full licence texts that the packages provide are copied into the app's `Resources/licenses` folder (one folder per package) and are available at the project links.
+Full licence texts that the packages provide are copied into the app's `Resources/licenses` folder (one folder per package, including Python's own licence in `python-3.13`) and are available at the project links.
 Versions are the ones in `requirements-build.txt`. Licence names are copied from each package's
 own metadata, not judged by us. **A lawyer has not reviewed this list.**
 
@@ -21,7 +21,6 @@ own metadata, not judged by us. **A lawyer has not reviewed this list.**
 | numpy | 2.5.5 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 |
 | einops | 0.8.2 | MIT |
 | julius | 0.2.8 | MIT |
-| lameenc | 1.9.0 | **LGPL-3.0-or-later** (see below) |
 | sphn | 0.2.1 | Apache-2.0 |
 | safetensors | 0.8.0 | Apache-2.0 |
 | huggingface_hub | 2.8.0 | Apache-2.0 |
@@ -42,10 +41,7 @@ own metadata, not judged by us. **A lawyer has not reviewed this list.**
 
 Libraries that come inside the wheels: LLVM OpenMP `libomp` (in torch; Apache-2.0 with LLVM exception) and OpenBLAS `libscipy_openblas64_` (in numpy; BSD-3-Clause).
 
-### About lameenc (LGPL)
-`lameenc` wraps the LAME MP3 encoder (LGPL). The app never encodes MP3 (it writes WAV and M4A), but the library is
-bundled because Demucs imports it. It is a separate file in the app (`lameenc.cpython-313-darwin.so`), so it can be
-replaced. Source: https://github.com/chrisstaite/lameenc . If this is a concern, a later build can drop it.
+The `lameenc` MP3 encoder (LGPL) is installed with Demucs when the app is built, but it is left out of the app: the app never writes MP3 files and the splitting code never loads it.
 
 ## Not included
 No song, recording or sample audio is in the app. The demo song is made of generated tones.

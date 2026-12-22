@@ -15,10 +15,11 @@ MIN_MACOS=${MIN_MACOS:-13.0}          # the version the app is BUILT FOR (see do
 export MACOSX_DEPLOYMENT_TARGET=$MIN_MACOS
 UV=${UV:-$(command -v uv || true)}
 PYROOT="$ROOT/build/python"
-APPNAME=ChoirPractice
+APPNAME=ChoirPractice                  # the program file inside the app
+BUNDLE="Choir Practice"               # the name she sees: Applications, the Dock, the menu bar
 DIST="$ROOT/dist"
 B="$ROOT/build"
-APP="$B/stage/$APPNAME.app"
+APP="$B/stage/$BUNDLE.app"
 DMG="$DIST/$APPNAME-$VERSION-arm64.dmg"
 HF=${HF_HUB_CACHE:-$HOME/.cache/huggingface/hub}
 MODEL="$HF/models--adefossez--HTDemucs"
@@ -28,6 +29,8 @@ FREE_KB=$(df -k /System/Volumes/Data | awk 'NR==2{print $4}')
 [ "$FREE_KB" -ge 26214400 ] || { echo "Need 25 GB free on /System/Volumes/Data, have $((FREE_KB/1048576)) GB."; exit 1; }
 [ -d "$MODEL/snapshots" ] || { echo "HTDemucs weights not found at $MODEL"; exit 1; }
 START=$(date +%s)
+COMMIT=$(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . 2>/dev/null || echo "+uncommitted changes")
+echo "building from commit $COMMIT"
 
 echo "1/7 build environment"
 if [ -z "${PY:-}" ]; then
@@ -53,7 +56,7 @@ echo "2/7 engine (PyInstaller)"
 "$B/venv/bin/pyinstaller" --noconfirm --clean --onedir --name choir-engine --paths "$ROOT" \
   --add-data "$ROOT/choir_practice/static:choir_practice/static" --collect-submodules demucs --collect-data demucs --collect-submodules numpy.core \
   --exclude-module tkinter --exclude-module matplotlib --exclude-module IPython --exclude-module pytest \
-  --exclude-module torchvision --exclude-module torchaudio \
+  --exclude-module torchvision --exclude-module torchaudio --exclude-module lameenc \
   --distpath "$B/pyi/dist" --workpath "$B/pyi/work" --specpath "$B/pyi" packaging/engine_main.py > "$B/pyi.log" 2>&1
 
 echo "3/7 window (Swift)"
@@ -70,6 +73,9 @@ cp -L "$MODEL/snapshots/$SNAP/"* "$APP/Contents/Resources/models/models--adefoss
 mkdir -p "$APP/Contents/Resources/models/models--adefossez--HTDemucs/refs"
 cp "$MODEL/refs/main" "$APP/Contents/Resources/models/models--adefossez--HTDemucs/refs/main"
 # strip what the app never uses (tests, headers, docs, caches)
+# the build machine's own paths (numpy was installed from a local wheel) must not ship
+find "$APP/Contents/Resources/engine/_internal" -name direct_url.json -delete
+rm -f "$APP/Contents/Resources/engine/_internal"/lameenc*.so
 find "$APP/Contents/Resources/engine" \( -name "__pycache__" -o -name "tests" -o -name "test" \) -type d -prune -exec rm -rf {} + 2>/dev/null || true
 rm -rf "$APP/Contents/Resources/engine/_internal/torch/include" 2>/dev/null || true
 # Info.plist minimum = MIN_MACOS, but refuse to build if any binary needs more than that
@@ -92,9 +98,23 @@ cp THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
 mkdir -p "$APP/Contents/Resources/licenses"
 for d in "$B"/venv/lib/python3.13/site-packages/*.dist-info; do
   n=$(basename "$d" .dist-info)
+  case "$n" in lameenc-*) continue;; esac     # not shipped (the app never makes MP3 files)
   if [ -d "$d/licenses" ]; then cp -R "$d/licenses" "$APP/Contents/Resources/licenses/$n"
   else for f in "$d"/LICENSE* "$d"/COPYING*; do [ -f "$f" ] && { mkdir -p "$APP/Contents/Resources/licenses/$n"; cp "$f" "$APP/Contents/Resources/licenses/$n/"; }; done; fi
 done
+# Python's own licence (the PSF asks for it to be included)
+PYPREFIX=$("$PY" -c 'import sys; print(sys.base_prefix)')
+PSF=$(ls "$PYPREFIX"/lib/python3.13/LICENSE.txt 2>/dev/null | head -1 || true)
+[ -n "$PSF" ] || { echo "Python licence text not found under $PYPREFIX. Stop."; exit 1; }
+mkdir -p "$APP/Contents/Resources/licenses/python-3.13"
+cp "$PSF" "$APP/Contents/Resources/licenses/python-3.13/LICENSE.txt"
+# which commit this app was built from
+printf 'Choir Practice %s\ncommit: %s\nbuilt: %s\nbuilt for macOS %s or newer, Apple silicon\n' "$VERSION" "$COMMIT" "$(date -u +%Y-%m-%dT%H:%MZ)" "$MIN_MACOS" > "$APP/Contents/Resources/BUILD_INFO.txt"
+echo "BUILD_INFO: commit $COMMIT"
+# fail if a text file in the app still holds this Mac's user name or the project path
+LEAK=$(grep -rIlE "/Users/$(id -un)|$ROOT" "$APP" 2>/dev/null || true)
+[ -z "$LEAK" ] || { echo "Personal paths found in the app:"; echo "$LEAK"; exit 1; }
+echo "no personal paths in the app's text files"
 
 echo "5/7 ad-hoc sign (no Apple Developer account; see docs/INSTALL_ON_MAC.html)"
 codesign --force --deep --sign - "$APP"
@@ -106,12 +126,14 @@ rm -f "$DMG"
 cp -R "$APP" "$B/dmg/"
 ln -s /Applications "$B/dmg/Applications"
 cp docs/INSTALL_ON_MAC.html "$B/dmg/Install on your Mac mini - read me first.html"
+cp docs/teacher_guide.html "$B/dmg/How to use Choir Practice.html"
 hdiutil create -quiet -volname "Choir Practice" -srcfolder "$B/dmg" -ov -format UDZO -imagekey zlib-level=9 "$DMG"
 
 echo "7/7 checksum"
 ( cd "$DIST" && shasum -a 256 "$(basename "$DMG")" > SHA256SUMS.txt )
 cp THIRD_PARTY_NOTICES.md "$DIST/"
 cp docs/INSTALL_ON_MAC.html "$DIST/Install on your Mac mini.html"
+cp docs/teacher_guide.html "$DIST/How to use Choir Practice.html"
 du -sh "$APP" "$DMG"
 echo "build time: $(( $(date +%s) - START )) s"
 if [ -z "${KEEP_SCRATCH:-}" ]; then rm -rf "$B/venv" "$B/pyi" "$B/stage" "$B/dmg" "$B/AppIcon.iconset" "$B/icon.png" "$B/wheels" "$B/python"; fi

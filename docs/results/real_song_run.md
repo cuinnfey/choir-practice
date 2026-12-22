@@ -6,6 +6,9 @@ Two commercial songs belonging to the owner were used for private testing. They 
 
 **I cannot listen. Nothing here says how the result sounds.** Every check below is a number (length, sample rate, add-back error, time, memory).
 
+## Owner-reported listening result (added 2026-12-22, after this run)
+In chat on 2026-12-22 the owner said they listened to both real songs and wrote: "i verified and it sounds decent for both sounds" (the owner said it sounds decent for both). This is the **owner's ear only**, on **two songs**, with **no formal listening test** and no checklist answers recorded. The "I cannot listen" line above is the worker's own statement about this run and still stands. The owner's checklist below is therefore not filled in; only this one overall verdict exists.
+
 ## Gates checked first
 Disk free on `/System/Volumes/Data`: 49 GB (needed 25 GB). Free memory by the app's own method: 6.2 to 7.6 GB (needed 4 GB).
 

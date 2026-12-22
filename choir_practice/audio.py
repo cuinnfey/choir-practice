@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import time
 import wave
 from pathlib import Path
 
@@ -102,7 +103,7 @@ def to_stereo(x: np.ndarray) -> np.ndarray:
     return x[:, :2]
 
 
-def import_audio(src, dst_dir) -> Path:
+def import_audio(src, dst_dir, should_stop=None, timeout: float = 600.0) -> Path:
     """Return a 44.1 kHz 16-bit WAV copy of `src` inside `dst_dir`.
 
     WAV files already in that format are copied. Anything else (MP3, M4A, ...) is converted
@@ -131,10 +132,34 @@ def import_audio(src, dst_dir) -> Path:
             "This song is not a standard WAV file, and the converter is missing. "
             "Please save it as a WAV file first.")
     cmd = ["afconvert", "-f", "WAVE", "-d", f"LEI16@{SR}", "-c", "2", str(src), str(dst)]
-    res = subprocess.run(cmd, capture_output=True, text=True)
-    if res.returncode != 0 or not dst.exists():
+    code = run_converter(cmd, should_stop, timeout)
+    if code != 0 or not dst.exists():
+        dst.unlink(missing_ok=True)
         raise ChoirError(f"I could not open '{src.name}'. Is it a song file (WAV, MP3 or M4A)?")
     return dst
+
+
+def run_converter(cmd, should_stop=None, timeout: float = 600.0) -> int:
+    """Run a converter program. Stops it when `should_stop()` turns true (the teacher pressed
+    Cancel) or after `timeout` seconds. Returns its exit code; raises ChoirError on a timeout.
+    The caller decides what a stop means: when `should_stop` is true the code is -1."""
+    p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    t0 = time.time()
+    try:
+        while True:
+            try:
+                return p.wait(timeout=0.25)
+            except subprocess.TimeoutExpired:
+                pass
+            if should_stop and should_stop():
+                return -1
+            if time.time() - t0 > timeout:
+                raise ChoirError("Reading this song is taking far too long, so I stopped. "
+                                 "Please try a different file.")
+    finally:
+        if p.poll() is None:
+            p.kill()
+            p.wait()
 
 
 class OverlapAdd:

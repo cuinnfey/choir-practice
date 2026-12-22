@@ -2,6 +2,7 @@
 unless online splitting has been switched on in the settings file and accepted for that song."""
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -32,6 +33,8 @@ PROVIDERS = [
     {"id": "replicate", "label": "Online: Replicate (off unless switched on)", "online": True},
     {"id": "lalal", "label": "Online: LALAL.AI (off unless switched on)", "online": True},
 ]
+DISK_FULL = "Your Mac ran out of space. Please delete some files and try again. Your open song was not changed."
+MIN_UPLOAD = 1000   # bytes; anything smaller cannot be a song
 HOSTS = {"127.0.0.1", "localhost"}
 
 
@@ -70,6 +73,12 @@ class Job:
             except ChoirError as e:
                 with self.lock:
                     self.d.update(state="error", error=str(e))
+            except OSError as e:
+                traceback.print_exc(file=sys.stderr)
+                msg = (DISK_FULL if e.errno == errno.ENOSPC else
+                       "Something went wrong. Nothing was changed. Please try again, or tell the person who set this up.")
+                with self.lock:
+                    self.d.update(state="error", error=msg)
             except Exception:
                 traceback.print_exc(file=sys.stderr)
                 with self.lock:
@@ -83,6 +92,9 @@ class Job:
     def snapshot(self):
         with self.lock:
             return dict(self.d)
+
+    def running(self):
+        return self.snapshot()["state"] == "running"
 
 
 class App:
@@ -145,42 +157,63 @@ class App:
             raise ChoirError("There is very little free space on this Mac. Please free some space first "
                              "(a song needs about 1 GB while it is being split).")
 
-    def _finish_project(self, name, song, stems, sections, notice=""):
+    def _finish_project(self, new, name, song, stems, sections, notice=""):
+        """Write meta.json into the new folder, then swap it in for the open song."""
         with WavReader(song) as r:
             secs = r.seconds
         meta = {"name": name, "seconds": secs, "stems": list(stems), "sections": sections, "notice": notice}
-        (self.proj / "meta.json").write_text(json.dumps(meta))
-
-    def _new_project(self):
+        (new / "meta.json").write_text(json.dumps(meta))
+        old = self.proj.with_name(self.proj.name + ".old")
+        shutil.rmtree(old, ignore_errors=True)
         if self.proj.exists():
-            shutil.rmtree(self.proj)
-        self.proj.mkdir(parents=True)
+            self.proj.rename(old)
+        new.rename(self.proj)
+        shutil.rmtree(old, ignore_errors=True)
+
+    def _staging(self):
+        """A fresh folder for the song being opened. The open song stays untouched until it is ready."""
+        new = self.proj.with_name(self.proj.name + ".new")
+        shutil.rmtree(new, ignore_errors=True)
+        new.mkdir(parents=True)
+        return new
 
     # ---- actions
     def open_demo(self):
         self._check_space()
 
         def work(prog):
-            self._new_project()
-            prog(0.05, "Making the demo song")
-            song = make_demo_song(self.proj / "src", seconds=64.0, name="demo_song")
-            res = separate_song(song, self.proj / "stems", "mock", self.settings,
-                                progress=lambda f, m="": prog(0.1 + 0.9 * f, m))
-            secs = json.loads((self.proj / "src" / ("demo_song" + TRUTH_SUFFIX) / "sections.json").read_text())
-            self._finish_project("Demo song", song, res.stems, secs)
+            new = self._staging()
+            try:
+                prog(0.05, "Making the demo song")
+                song = make_demo_song(new / "src", seconds=64.0, name="demo_song")
+                res = separate_song(song, new / "stems", "mock", self.settings,
+                                    progress=lambda f, m="": prog(0.1 + 0.9 * f, m))
+                secs = json.loads((new / "src" / ("demo_song" + TRUTH_SUFFIX) / "sections.json").read_text())
+                self._finish_project(new, "Demo song", song, res.stems, secs)
+            finally:
+                shutil.rmtree(new, ignore_errors=True)   # nothing left behind after a swap, a cancel or an error
         self.job.start("open", work)
 
     def open_upload(self, tmp_file: Path, name: str, provider: str, consent: bool):
         self._check_space()
 
+        def stop():
+            if self.job.cancel_flag.is_set():
+                raise Cancelled("Stopped. Nothing was saved.")
+            return False
+
         def work(prog):
-            self._new_project()
-            prog(0.02, "Reading the song")
-            song = import_audio(tmp_file, self.proj / "src")
-            res = separate_song(song, self.proj / "stems", provider, self.settings, consent=consent,
-                                progress=lambda f, m="": prog(0.05 + 0.95 * f, m))
-            tmp_file.unlink(missing_ok=True)  # the converted copy is in the project; free the space
-            self._finish_project(Path(name).stem, song, res.stems, [], res.notice)
+            new = self._staging()
+            try:
+                prog(0.02, "Reading the song")
+                song = import_audio(tmp_file, new / "src", should_stop=stop)
+                res = separate_song(song, new / "stems", provider, self.settings, consent=consent,
+                                    progress=lambda f, m="": prog(0.05 + 0.95 * f, m))
+                tmp_file.unlink(missing_ok=True)  # the converted copy is in the project; free the space
+                self._finish_project(new, Path(name).stem, song, res.stems, [], res.notice)
+            finally:
+                shutil.rmtree(new, ignore_errors=True)
+                tmp_file.unlink(missing_ok=True)
         self.job.start("open", work)
 
     def _render(self, body, out_path, prog, fmt):
@@ -316,6 +349,8 @@ def make_handler(app: App):
                     return self._upload(parse_qs(u.query))
                 n = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(min(n, 1_000_000)) or b"{}")
+                if not isinstance(body, dict):
+                    return self._err("I did not understand that request.")
                 if u.path == "/api/demo":
                     app.open_demo()
                 elif u.path == "/api/cancel":
@@ -337,6 +372,10 @@ def make_handler(app: App):
                 self._json({"ok": True})
             except ChoirError as e:
                 self._err(str(e))
+            except OSError as e:
+                if e.errno != errno.ENOSPC:
+                    raise
+                self._err(DISK_FULL)
             except (ValueError, KeyError):
                 self._err("I did not understand that request.")
 
@@ -349,6 +388,9 @@ def make_handler(app: App):
             consent = (q.get("consent") or ["0"])[0] == "1"
             if provider not in {p["id"] for p in PROVIDERS}:
                 return self._err("I do not know that splitter.")
+            if app.job.running():   # check before touching the uploads folder: it may hold the running job's song
+                self.close_connection = True
+                return self._err("I am still busy with the last thing. Please wait a moment.")
             app._check_space()
             up = app.settings.home / "uploads"
             shutil.rmtree(up, ignore_errors=True)
@@ -362,6 +404,16 @@ def make_handler(app: App):
                         break
                     f.write(c)
                     left -= len(c)
+            if left > 0:
+                tmp.unlink(missing_ok=True)
+                self.close_connection = True
+                try:
+                    return self._err("The song did not arrive completely. Please try again.")
+                except OSError:   # the page already gave up (Cancel): nobody is listening
+                    return None
+            if n < MIN_UPLOAD:
+                tmp.unlink(missing_ok=True)
+                return self._err("That file is too small to be a song.")
             app.open_upload(tmp, name, provider, consent)
             self._json({"ok": True})
 

@@ -1,15 +1,16 @@
 # Choir Practice
 
-**What it is:** a Mac app that turns a song you own into choir practice tracks: take the singers out, make them louder, repeat one part, go slower without changing the key, or change the key without changing the speed. It runs only on the teacher's own Mac, offline.
+**What it is:** a Mac app that turns a song you own into choir practice tracks: take the singers out, make them louder, repeat one part, go slower without changing the key, or change the key without changing the speed. It runs only on the teacher's own Mac. No outside connection was seen in tests; the owner can check this once with Wi-Fi off (see the packaging report).
 
 **Who it is for:** a choir teacher who is not technical. She downloads one file, double-clicks, drops in a song, waits a few minutes, and gets her tracks in Music, in "Choir Practice". She never opens Terminal.
 
-**How it works:** a small window (Swift) around a local web page, driven by Python and Meta's open HTDemucs model (80 MB, bundled). Packaged as `ChoirPractice.app` and a 206 MB `.dmg` for Apple silicon Macs, **built for macOS 13 (Ventura) or newer** (not tested on an older macOS). **Intel Macs are not supported.**
+**How it works:** a small window (Swift) around a local web page, driven by Python and Meta's open HTDemucs model (80 MB, bundled). Packaged as `ChoirPractice.app` and a `.dmg` of about 216 MB for Apple silicon Macs, **built for macOS 13 (Ventura) or newer**, but it has **never been run on macOS 13 to 25** (tested only on macOS 26). **Intel Macs are not supported.**
 
 **Honest limits**
 - The singers come out as **one blob**. There is **no soprano, alto, tenor, bass split**.
-- Quality was judged by the owner's ear on **two songs only**; both sounded decent. No formal listening test.
-- Speed and memory were measured on a 16 GB MacBook, **not** on an 8 GB Mac mini yet.
+- Quality: the owner listened to **two songs** and said both sound decent (2026-12-22, recorded in [real song run](docs/results/real_song_run.md)). That is one person's ear, no formal listening test.
+- Speed and memory were measured on a 16 GB MacBook, **not** on an 8 GB Mac mini yet. A 4-minute song took about 45 seconds to 2 minutes there (the slower time was on a busy computer).
+- **Not tested:** Cancel timing in the window, M4A import in the packaged app (unless the smoke test below says otherwise), window drag and drop, the real Gatekeeper dialogs, macOS 13 to 25.
 - The app is **ad-hoc signed, not notarized** (no paid Apple account), so first launch needs the "Open Anyway" steps.
 - No MP3 export.
 
@@ -35,7 +36,7 @@ Layout: `choir_practice/` (server, separators, mixer, dsp), `packaging/` (window
 
 ![The app, top of the page](docs/demo/ui_top.png)
 
-**Status: packaged (0.1.0, not yet published).** The practice-track workflow works, was run on two real songs (the owner judged both decent by ear), and is packaged as a Mac app. See [the milestone 1 report](docs/results/milestone1_report.md) and [the real-song run](docs/results/real_song_run.md) for every number.
+**Status: packaged (0.1.0, not yet published).** The practice-track workflow works, was run on two real songs (the owner said both sound decent; see Honest limits), and is packaged as a Mac app. See [the milestone 1 report](docs/results/milestone1_report.md) and [the real-song run](docs/results/real_song_run.md) for every number.
 
 ## Try it (about 2 minutes)
 
@@ -79,7 +80,7 @@ Source files, all in `choir_practice/`: `separators.py` (interface, mock, HTDemu
 ## Design for a cheap Mac mini (8 GB)
 
 - Audio is read, mixed, changed and written **a block at a time**. A whole song's stems are never held in memory twice. Measured peak for the mock pipeline on a 4-minute song: **381 MB** ([numbers](docs/results/memory_mock.json)).
-- The real model works in 60-second chunks with a 2-second cross-fade and refuses to start if less than 3 GB of memory is free. It reached **1.67 GB** on a 30-second clip on this 16 GB MacBook. Longer songs and the 8 GB mini are **not measured**. Details: [memory and disk](docs/memory_and_disk.md).
+- The real model works in 60-second chunks with a 2-second cross-fade and asks the teacher to close other apps if less than 2.0 GB of memory is free. It reached **1.67 GB** on a 30-second clip on this 16 GB MacBook. Longer songs and the 8 GB mini are **not measured**. Details: [memory and disk](docs/memory_and_disk.md).
 
 ## Real song results
 
@@ -90,7 +91,7 @@ HTDemucs was run on two real songs (private test, **song A** and **song B**; not
 | Length | 241.3 s | 261.9 s |
 | Split time | 63.6 s | 68.4 s |
 | Peak memory | 1,998 MB | 1,974 MB |
-| Settings | 60 s chunks, 2 s fade, 3 GB free-memory gate | same |
+| Settings | 60 s chunks, 2 s fade, 3 GB free-memory gate (the app now uses 2.0 GB) | same |
 | 4 stems on disk | 170 MB | 185 MB |
 | Stems add back to input | 33.7 dB, pass | 29.6 dB, **fail** (limit 30 dB) |
 
@@ -120,8 +121,8 @@ Section end before start, too short, past the end of the song; key or speed out 
 
 ## Next steps
 
-1. The owner supplies one real 30-second song clip (rights-cleared); judge the HTDemucs result by ear and with a teacher.
-2. Measure the real model on the actual Mac mini (8 GB) and on longer songs.
+1. Install on the real Mac mini with the owner present; run the first-install checklist in the [packaging report](docs/results/packaging_report.md) (including macOS version, a Wi-Fi-off run and the Gatekeeper dialogs).
+2. Measure the real model on the actual Mac mini (8 GB) and on longer songs. Test on one Mac with macOS 13 to 15 if any is available.
 3. Try `htdemucs_ft` and a RoFormer model on the same clip with `python -m choir_practice.compare`.
 4. Only if wanted: switch on one online provider with a tiny spend cap, then measure it.
 5. Later stretch: transcription with confidence labels.

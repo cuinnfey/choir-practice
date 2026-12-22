@@ -25,7 +25,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         buildMenu()
-        web.loadHTMLString(page("Starting Choir Practice…", "This takes a few seconds."), baseURL: nil)
+        web.loadHTMLString(page("Starting Choir Practice…", "The first time this can take a minute. Please wait."), baseURL: nil)
         startEngine()
     }
 
@@ -54,7 +54,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         p.environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8"]
         let out = Pipe()
         p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
+        p.standardError = openLog()
         var buf = ""
         out.fileHandleForReading.readabilityHandler = { h in
             let d = h.availableData
@@ -78,7 +78,68 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         }
         do { try p.run(); engine = p } catch {
             web.loadHTMLString(page("Could not start", "Please close this window and open Choir Practice again."), baseURL: nil)
+            return
         }
+        // If the engine never says it is ready, do not leave the first message on the screen for ever.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
+            if self.port == 0 && !self.quitting {
+                self.web.loadHTMLString(self.page("It did not start",
+                    "Please restart your Mac and try again."), baseURL: nil)
+            }
+        }
+    }
+
+    // Engine messages go to ~/Library/Logs/Choir Practice/engine.log (kept small: the old one is renamed at 1 MB)
+    func openLog() -> Any {
+        let fm = FileManager.default
+        let dir = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Choir Practice")
+        let f = dir.appendingPathComponent("engine.log")
+        do {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            if let a = try? fm.attributesOfItem(atPath: f.path), (a[.size] as? Int ?? 0) > 1_000_000 {
+                let old = dir.appendingPathComponent("engine.log.1")
+                try? fm.removeItem(at: old)
+                try? fm.moveItem(at: f, to: old)
+            }
+            if !fm.fileExists(atPath: f.path) { fm.createFile(atPath: f.path, contents: nil) }
+            let h = try FileHandle(forWritingTo: f)
+            h.seekToEndOfFile()
+            h.write(Data("--- \(Date()) ---\n".utf8))
+            return h
+        } catch { return FileHandle.nullDevice }
+    }
+
+    // True while a song is being split or saved (asks the engine; false if it does not answer in 1 second)
+    func jobRunning() -> Bool {
+        guard port != 0, let url = URL(string: "http://127.0.0.1:\(port)/api/state") else { return false }
+        var req = URLRequest(url: url); req.timeoutInterval = 1
+        var running = false
+        let sem = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: req) { d, _, _ in
+            if let d = d, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+               let job = j["job"] as? [String: Any], job["state"] as? String == "running" { running = true }
+            sem.signal()
+        }.resume()
+        _ = sem.wait(timeout: .now() + 1.5)
+        return running
+    }
+
+    var confirmedQuit = false
+
+    func confirmStop() -> Bool {
+        if confirmedQuit || !jobRunning() { return true }
+        let a = NSAlert()
+        a.messageText = "Choir Practice is still working."
+        a.informativeText = "If you close it now, the song you are making is lost. Close anyway?"
+        a.addButton(withTitle: "Keep working")
+        a.addButton(withTitle: "Close anyway")
+        confirmedQuit = a.runModal() == .alertSecondButtonReturn
+        return confirmedQuit
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool { confirmStop() }
+    func applicationShouldTerminate(_ s: NSApplication) -> NSApplication.TerminateReply {
+        confirmStop() ? .terminateNow : .terminateCancel
     }
 
     var quitting = false

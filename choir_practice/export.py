@@ -3,12 +3,11 @@ from __future__ import annotations
 
 import re
 import shutil
-import subprocess
 import tempfile
 from pathlib import Path
 from typing import Dict
 
-from .audio import SR, ChoirError, WavReader, WavWriter
+from .audio import SR, ChoirError, WavReader, WavWriter, run_converter
 from .dsp import transform_file
 from .mixer import MAX_VOLUME, StemSetting, effective_gains, mix_blocks, peak_of_mix
 
@@ -94,6 +93,8 @@ def export_mix(stem_paths: Dict[str, str], settings: Dict[str, StemSetting], out
     scale = min(1.0, HEADROOM / peak) if peak > 0 else 1.0
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    created_here = not out_path.exists()   # only a file this call made may be deleted again
+    finished = False
     tmp_root = Path(tempfile.mkdtemp(prefix="choir_", dir=str(scratch) if scratch else None))
     wav_target = out_path if fmt == "wav" else tmp_root / "final.wav"
     try:
@@ -112,13 +113,16 @@ def export_mix(stem_paths: Dict[str, str], settings: Dict[str, StemSetting], out
         if fmt == "m4a":
             if shutil.which("afconvert") is None:
                 raise ChoirError("M4A needs the Mac converter, which I cannot find. Save as WAV instead.")
-            res = subprocess.run(["afconvert", "-f", "m4af", "-d", "aac", str(wav_target), str(out_path)],
-                                 capture_output=True, text=True)
-            if res.returncode != 0:
+            code = run_converter(["afconvert", "-f", "m4af", "-d", "aac", str(wav_target), str(out_path)],
+                                 timeout=600)
+            if code != 0:
                 raise ChoirError("I could not make the M4A file. Save as WAV instead.")
         prog(1.0, "Done")
+        finished = True
         return out_path
     finally:
+        if not finished and created_here:   # Cancel, a full disk or any error: no half-written file is left behind
+            out_path.unlink(missing_ok=True)
         shutil.rmtree(tmp_root, ignore_errors=True)
 
 

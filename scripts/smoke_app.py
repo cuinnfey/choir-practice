@@ -1,6 +1,6 @@
 """Run the built engine like a user's Mac would, with a bare environment and no network, on a short clip.
 
-  python3 scripts/smoke_app.py /path/to/ChoirPractice.app [seconds]
+  python3 scripts/smoke_app.py "/path/to/Choir Practice.app" [seconds]
 
 What it does: copies the app to a fresh folder, starts Contents/Resources/engine/choir-engine with
 `env -i` (only HOME and a minimal PATH), inside macOS `sandbox-exec` that denies all network except
@@ -39,12 +39,12 @@ def main():
     work = Path(tempfile.mkdtemp(prefix="choir_smoke_", dir=Path.home()))
     try:
         t = time.time()
-        shutil.copytree(app_src, work / "ChoirPractice.app", symlinks=True)
+        shutil.copytree(app_src, work / "app.app", symlinks=True)
         print(f"copied app in {time.time() - t:.1f}s")
         home = work / "home"
         home.mkdir()
         clip = make_demo_song(work / "clip", seconds=secs, name="practice_clip")
-        engine = work / "ChoirPractice.app/Contents/Resources/engine/choir-engine"
+        engine = work / "app.app/Contents/Resources/engine/choir-engine"
         base = ["/usr/bin/env", "-i", f"HOME={home}", "PATH=/usr/bin:/bin", str(engine), "--port", "0", "--watch-parent"]
         probe = subprocess.run(["/usr/bin/sandbox-exec", "-p", SANDBOX, "/usr/bin/true"], capture_output=True)
         sandboxed = probe.returncode == 0
@@ -123,6 +123,30 @@ def main():
         print("export:", s["state"], s["error"], s["result"])
         files = sorted(x.name for x in folder.glob("*"))
         print("saved files:", files, "stems:", meta["stems"])
+        # MP3 and M4A import: short synthetic clips (never a real song). afconvert cannot write MP3, so the
+        # dev venv's lameenc makes it; lameenc is not in the app.
+        extra_ok = True
+        short = make_demo_song(work / "short", seconds=min(secs, 12.0), name="short")
+        m4a = work / "short.m4a"
+        subprocess.run(["/usr/bin/afconvert", "-f", "m4af", "-d", "aac", str(short), str(m4a)], check=True)
+        import lameenc, wave
+        with wave.open(str(short)) as w:
+            pcm, nch = w.readframes(w.getnframes()), w.getnchannels()
+        enc = lameenc.Encoder()
+        enc.set_bit_rate(128); enc.set_in_sample_rate(44100); enc.set_channels(nch); enc.set_quality(2)
+        mp3 = work / "short.mp3"
+        mp3.write_bytes(bytes(enc.encode(pcm)) + bytes(enc.flush()))
+        for f in (m4a, mp3):
+            st, j = call("POST", f"/api/upload?name={f.name}&provider=htdemucs&consent=0", raw=f.read_bytes())
+            assert st == 200, j
+            while True:
+                s2 = call("GET", "/api/state")[1]
+                if s2["job"]["state"] != "running":
+                    break
+                time.sleep(0.5)
+            good = s2["job"]["state"] == "done" and abs(s2["song"]["seconds"] - min(secs, 12.0)) < 1.0
+            print(f"import {f.suffix}: state={s2['job']['state']} error={s2['job']['error']!r} seconds={(s2['song'] or {}).get('seconds')} ->", "ok" if good else "FAIL")
+            extra_ok = extra_ok and good
         stop.set()
         engine_pid = p.pid
         # stop like the window app does (SIGTERM) and check nothing remains
@@ -133,7 +157,7 @@ def main():
         print(f"engine pid {engine_pid} exit code {p.returncode}; own processes left running: {left}")
         print("non-loopback sockets seen:", sorted(remote) or "none")
         print(f"PEAK memory (sum of resident memory of the engine and its children): {peak[0]:.0f} MB")
-        ok = s["state"] == "done" and bool(files) and not left and not remote
+        ok = s["state"] == "done" and bool(files) and not left and not remote and extra_ok
         print("SMOKE", "PASS" if ok else "FAIL")
         return 0 if ok else 1
     finally:
