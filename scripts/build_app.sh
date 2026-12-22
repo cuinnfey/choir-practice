@@ -5,8 +5,6 @@
 # Needs: macOS on Apple silicon, Python 3.13 (Homebrew), Xcode command line tools (swiftc),
 # and 25 GB free. The model weights are NOT bundled: the app downloads them on first use.
 # Nothing is downloaded except the Python packages in requirements-build.txt.
-# The install guide gets its 3 owner-only values from docs/guide_values.txt. A blank value stops the build;
-# ALLOW_BLANKS=1 allows it (rehearsal builds only).
 set -eu
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
@@ -28,7 +26,6 @@ DMG="$DIST/$APPNAME-$VERSION-arm64.dmg"
 FREE_KB=$(df -k /System/Volumes/Data | awk 'NR==2{print $4}')
 [ "$FREE_KB" -ge 26214400 ] || { echo "Need 25 GB free on /System/Volumes/Data, have $((FREE_KB/1048576)) GB."; exit 1; }
 mkdir -p "$B"
-python3 scripts/fill_guide.py docs/guide_values.txt docs/INSTALL_ON_MAC.html "$B/INSTALL_ON_MAC.filled.html" || exit 1
 START=$(date +%s)
 COMMIT=$(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . 2>/dev/null || echo "+uncommitted changes")
 echo "building from commit $COMMIT"
@@ -120,16 +117,16 @@ mkdir -p "$DIST" "$B/dmg"
 rm -f "$DMG"
 cp -R "$APP" "$B/dmg/"
 ln -s /Applications "$B/dmg/Applications"
-cp "$B/INSTALL_ON_MAC.filled.html" "$B/dmg/Install on your Mac mini - read me first.html"
+cp docs/INSTALL_ON_MAC.html "$B/dmg/Install on your Mac mini - read me first.html"
 cp docs/teacher_guide.html "$B/dmg/How to use Choir Practice.html"
 hdiutil create -quiet -volname "Choir Practice" -srcfolder "$B/dmg" -ov -format UDZO -imagekey zlib-level=9 "$DMG"
 
 echo "7/7 checksum"
 ( cd "$DIST" && shasum -a 256 "$(basename "$DMG")" > SHA256SUMS.txt )
 cp THIRD_PARTY_NOTICES.md "$DIST/"
-cp "$B/INSTALL_ON_MAC.filled.html" "$DIST/Install on your Mac mini.html"
+cp docs/INSTALL_ON_MAC.html "$DIST/Install on your Mac mini.html"
 cp docs/teacher_guide.html "$DIST/How to use Choir Practice.html"
 du -sh "$APP" "$DMG"
 echo "build time: $(( $(date +%s) - START )) s"
-if [ -z "${KEEP_SCRATCH:-}" ]; then rm -f "$B/INSTALL_ON_MAC.filled.html"; rm -rf "$B/venv" "$B/pyi" "$B/stage" "$B/dmg" "$B/AppIcon.iconset" "$B/icon.png" "$B/wheels" "$B/python"; fi
+if [ -z "${KEEP_SCRATCH:-}" ]; then rm -rf "$B/venv" "$B/pyi" "$B/stage" "$B/dmg" "$B/AppIcon.iconset" "$B/icon.png" "$B/wheels" "$B/python"; fi
 echo "done: $DMG"

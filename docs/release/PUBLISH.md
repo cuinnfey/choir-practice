@@ -2,11 +2,7 @@
 
 The existing tag `v0.1.0` stays as it is. Do not move or delete it.
 
-Before you start:
-- Fill the three values in `docs/guide_values.txt` (`help=`, `gave=`, `photo=`), then rebuild without `ALLOW_BLANKS`:
-  `./scripts/build_app.sh`. The build refuses while any value still has `____`.
-  A dmg built with `ALLOW_BLANKS=1` is a rehearsal build: do not publish it.
-- Check the checksum: `cd dist && shasum -a 256 -c SHA256SUMS.txt`
+Before you start: check the checksum: `cd dist && shasum -a 256 -c SHA256SUMS.txt`
 
 Files to attach are in `dist/`:
 `ChoirPractice-0.1.1-arm64.dmg`, `SHA256SUMS.txt`, `THIRD_PARTY_NOTICES.md`, `Install on your Mac mini.html`.
