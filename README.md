@@ -63,6 +63,8 @@ HTDemucs was run on two real songs (private test, **song A** and **song B**; not
 | 4 stems on disk | 170 MB | 185 MB |
 | Stems add back to input | 33.7 dB, pass | 29.6 dB, **fail** (limit 30 dB) |
 
+Why song B fails: not 16-bit and not clipping (32-bit float gives the same 29.4 dB, and doubles the files). The model leaves some signal out of the four stems. A limiter now keeps key and tempo exports under full scale (peaks were 1.0000 with 5 to 18 full-scale samples; now 0.96, none). Details: [add-back and headroom](docs/results/addback_headroom_fix.md).
+
 Mixer on song A: accompaniment-only, vocals-forward, a 20 s loop, -2 semitones and 0.85x tempo all came out with the right length and 44.1 kHz. Mixes took 0.2 to 3.7 s. Splitting took about 0.26 times the song length. An 8 GB Mac mini is a guess only (about 1.5 to 3 minutes for a 4-minute song if it is 1.5 to 3 times slower); M1/M2 speed is **not measured**.
 
 ## Choices and why

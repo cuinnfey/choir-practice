@@ -6,7 +6,7 @@ import numpy as np
 
 from util import cents, dominant_hz
 from choir_practice.audio import SR, WavReader, WavWriter
-from choir_practice.dsp import transform_block, transform_file
+from choir_practice.dsp import soft_limit, transform_block, transform_file
 from choir_practice.synth import sine
 
 
@@ -53,6 +53,29 @@ class PitchAndTempo(unittest.TestCase):
             for seam in (12.5, 25.0):
                 for t in np.arange(seam - 1.0, seam + 0.6, 0.2):
                     self.assertGreater(rms(t), 0.8 * base, f"dip near {t:.1f}s")
+
+
+class Headroom(unittest.TestCase):
+    def test_soft_limit_leaves_quiet_samples_alone_and_stays_under_ceiling(self):
+        x = np.array([[0.0], [0.5], [-0.85], [0.9], [-1.0], [3.0]], np.float32)
+        y = soft_limit(x)
+        np.testing.assert_array_equal(y[:3], x[:3])
+        self.assertLessEqual(float(np.abs(y).max()), 0.97 + 1e-6)  # float32 rounds 0.97 up a hair
+        self.assertTrue(np.all(np.sign(y) == np.sign(x)))
+        self.assertLessEqual(abs(float(y[3, 0])), 0.9)  # never louder than it came in
+
+    def test_loud_file_stays_under_full_scale_after_key_and_tempo_change(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, dst = Path(d) / "a.wav", Path(d) / "b.wav"
+            x = np.clip(sine(220, 6) * 1.8, -1, 1)  # a hot, clipped-looking source
+            with WavWriter(src) as w:
+                w.write(x)
+            with WavReader(src) as r, WavWriter(dst) as w:
+                transform_file(r, w, -2, 0.85, chunk_s=3, overlap_s=1)
+            with WavReader(dst) as r:
+                y = r.read(0, r.frames)
+            self.assertLessEqual(float(np.abs(y).max()), 0.9705)
+            self.assertEqual(int((np.abs(y) >= 0.999).sum()), 0)
 
 
 if __name__ == "__main__":

@@ -84,6 +84,34 @@ def transform_block(x: np.ndarray, semitones: float, tempo: float) -> np.ndarray
     return out.astype(np.float32)
 
 
+LIMIT_CEILING = 0.97  # same headroom as the plain mix (export.HEADROOM)
+LIMIT_KNEE = 0.85     # samples below this are not touched at all
+
+
+def soft_limit(x: np.ndarray, knee: float = LIMIT_KNEE, ceiling: float = LIMIT_CEILING) -> np.ndarray:
+    """Gentle limiter: leaves everything under `knee` alone and bends louder samples smoothly
+    toward `ceiling` (tanh curve), so the output never reaches `ceiling`. Stateless, so it works
+    on any block. Why not one gain trim for the whole file: the phase vocoder makes a few rare
+    overshoots, and a trim would turn the whole song down for them."""
+    a = np.abs(x)
+    if not (a > knee).any():
+        return x
+    room = ceiling - knee
+    bent = knee + room * np.tanh((a - knee) / room)
+    return np.where(a > knee, np.sign(x) * bent, x).astype(np.float32)
+
+
+class _LimitedWriter:
+    """Passes blocks to a WavWriter through `soft_limit`."""
+
+    def __init__(self, writer):
+        self._w = writer
+        self.channels = writer.channels
+
+    def write(self, block: np.ndarray) -> None:
+        self._w.write(soft_limit(block))
+
+
 SEAM_SEARCH = 1024  # samples (about 23 ms) searched each way to line up the waves at a seam
 
 
@@ -111,7 +139,7 @@ def transform_file(src: WavReader, writer: WavWriter, semitones: float, tempo: f
     ov = int(overlap_s * SR)
     ov_out = int(round(ov / tempo))
     total_out = int(round(n / tempo))
-    oa = OverlapAdd(writer)
+    oa = OverlapAdd(_LimitedWriter(writer))
     starts = list(range(0, max(n, 1), chunk))
     for i, s in enumerate(starts):
         last = i == len(starts) - 1
