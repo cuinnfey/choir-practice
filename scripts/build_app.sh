@@ -3,12 +3,14 @@
 #   ./scripts/build_app.sh            build, keep dist/, delete build scratch
 #   KEEP_SCRATCH=1 ./scripts/build_app.sh   keep build/ (venv, PyInstaller work files)
 # Needs: macOS on Apple silicon, Python 3.13 (Homebrew), Xcode command line tools (swiftc),
-# the HTDemucs weights already in the HuggingFace cache (~/.cache/huggingface/hub), and 25 GB free.
+# and 25 GB free. The model weights are NOT bundled: the app downloads them on first use.
 # Nothing is downloaded except the Python packages in requirements-build.txt.
+# The install guide gets its 3 owner-only values from docs/guide_values.txt. A blank value stops the build;
+# ALLOW_BLANKS=1 allows it (rehearsal builds only).
 set -eu
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
-VERSION=${VERSION:-0.1.0}
+VERSION=${VERSION:-0.1.1}
 # Python: the standalone build from python-build-standalone (via uv, 23 MB download, every file built for
 # macOS 11). Homebrew's Python is built for the macOS it was made on (26), which would set the app's minimum.
 MIN_MACOS=${MIN_MACOS:-13.0}          # the version the app is BUILT FOR (see docs/results/min_macos_report.md)
@@ -21,13 +23,12 @@ DIST="$ROOT/dist"
 B="$ROOT/build"
 APP="$B/stage/$BUNDLE.app"
 DMG="$DIST/$APPNAME-$VERSION-arm64.dmg"
-HF=${HF_HUB_CACHE:-$HOME/.cache/huggingface/hub}
-MODEL="$HF/models--adefossez--HTDemucs"
 
 [ "$(uname -m)" = arm64 ] || { echo "This build needs an Apple silicon Mac."; exit 1; }
 FREE_KB=$(df -k /System/Volumes/Data | awk 'NR==2{print $4}')
 [ "$FREE_KB" -ge 26214400 ] || { echo "Need 25 GB free on /System/Volumes/Data, have $((FREE_KB/1048576)) GB."; exit 1; }
-[ -d "$MODEL/snapshots" ] || { echo "HTDemucs weights not found at $MODEL"; exit 1; }
+mkdir -p "$B"
+python3 scripts/fill_guide.py docs/guide_values.txt docs/INSTALL_ON_MAC.html "$B/INSTALL_ON_MAC.filled.html" || exit 1
 START=$(date +%s)
 COMMIT=$(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . 2>/dev/null || echo "+uncommitted changes")
 echo "building from commit $COMMIT"
@@ -65,13 +66,7 @@ swiftc -O -swift-version 5 -target arm64-apple-macos$MIN_MACOS packaging/ChoirPr
 
 echo "4/7 assemble"
 cp -R "$B/pyi/dist/choir-engine" "$APP/Contents/Resources/engine"
-# weights: copy the real files (the cache stores symlinks into blobs/)
-SNAP=$(ls "$MODEL/snapshots" | head -1)
-mkdir -p "$APP/Contents/Resources/models/models--adefossez--HTDemucs/snapshots/$SNAP"
-cp -L "$MODEL/snapshots/$SNAP/"* "$APP/Contents/Resources/models/models--adefossez--HTDemucs/snapshots/$SNAP/"
-# offline lookup needs refs/main to find the snapshot
-mkdir -p "$APP/Contents/Resources/models/models--adefossez--HTDemucs/refs"
-cp "$MODEL/refs/main" "$APP/Contents/Resources/models/models--adefossez--HTDemucs/refs/main"
+# no weights here: the app downloads them on first use (choir_practice/model_download.py)
 # strip what the app never uses (tests, headers, docs, caches)
 # the build machine's own paths (numpy was installed from a local wheel) must not ship
 find "$APP/Contents/Resources/engine/_internal" -name direct_url.json -delete
@@ -109,7 +104,7 @@ PSF=$(ls "$PYPREFIX"/lib/python3.13/LICENSE.txt 2>/dev/null | head -1 || true)
 mkdir -p "$APP/Contents/Resources/licenses/python-3.13"
 cp "$PSF" "$APP/Contents/Resources/licenses/python-3.13/LICENSE.txt"
 # which commit this app was built from
-printf 'Choir Practice %s\ncommit: %s\nbuilt: %s\nbuilt for macOS %s or newer, Apple silicon\n' "$VERSION" "$COMMIT" "$(date -u +%Y-%m-%dT%H:%MZ)" "$MIN_MACOS" > "$APP/Contents/Resources/BUILD_INFO.txt"
+printf 'Choir Practice %s\ncommit: %s\nbuilt: %s\nbuilt for macOS %s or newer, Apple silicon\nmodel weights: not included, downloaded on first use\n' "$VERSION" "$COMMIT" "$(date -u +%Y-%m-%dT%H:%MZ)" "$MIN_MACOS" > "$APP/Contents/Resources/BUILD_INFO.txt"
 echo "BUILD_INFO: commit $COMMIT"
 # fail if a text file in the app still holds this Mac's user name or the project path
 LEAK=$(grep -rIlE "/Users/$(id -un)|$ROOT" "$APP" 2>/dev/null || true)
@@ -125,16 +120,16 @@ mkdir -p "$DIST" "$B/dmg"
 rm -f "$DMG"
 cp -R "$APP" "$B/dmg/"
 ln -s /Applications "$B/dmg/Applications"
-cp docs/INSTALL_ON_MAC.html "$B/dmg/Install on your Mac mini - read me first.html"
+cp "$B/INSTALL_ON_MAC.filled.html" "$B/dmg/Install on your Mac mini - read me first.html"
 cp docs/teacher_guide.html "$B/dmg/How to use Choir Practice.html"
 hdiutil create -quiet -volname "Choir Practice" -srcfolder "$B/dmg" -ov -format UDZO -imagekey zlib-level=9 "$DMG"
 
 echo "7/7 checksum"
 ( cd "$DIST" && shasum -a 256 "$(basename "$DMG")" > SHA256SUMS.txt )
 cp THIRD_PARTY_NOTICES.md "$DIST/"
-cp docs/INSTALL_ON_MAC.html "$DIST/Install on your Mac mini.html"
+cp "$B/INSTALL_ON_MAC.filled.html" "$DIST/Install on your Mac mini.html"
 cp docs/teacher_guide.html "$DIST/How to use Choir Practice.html"
 du -sh "$APP" "$DMG"
 echo "build time: $(( $(date +%s) - START )) s"
-if [ -z "${KEEP_SCRATCH:-}" ]; then rm -rf "$B/venv" "$B/pyi" "$B/stage" "$B/dmg" "$B/AppIcon.iconset" "$B/icon.png" "$B/wheels" "$B/python"; fi
+if [ -z "${KEEP_SCRATCH:-}" ]; then rm -f "$B/INSTALL_ON_MAC.filled.html"; rm -rf "$B/venv" "$B/pyi" "$B/stage" "$B/dmg" "$B/AppIcon.iconset" "$B/icon.png" "$B/wheels" "$B/python"; fi
 echo "done: $DMG"

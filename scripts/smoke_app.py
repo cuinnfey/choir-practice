@@ -1,6 +1,13 @@
 """Run the built engine like a user's Mac would, with a bare environment and no network, on a short clip.
 
-  python3 scripts/smoke_app.py "/path/to/Choir Practice.app" [seconds]
+  python3 scripts/smoke_app.py "/path/to/Choir Practice.app" [seconds] [--online] [--home DIR]
+
+  --online   first-run rehearsal: no network sandbox, so the app can download the model once from
+             Hugging Face. Checks the "First time only" message was shown and the weights landed in
+             the app's own data folder. Needs --home so the second run can reuse the cache.
+  (default)  network blocked (sandbox): must work from the cache in --home, or fails with the
+             friendly "could not get the model" error if the cache is empty.
+  --home DIR use this folder as HOME and keep it (the model cache lives inside it).
 
 What it does: copies the app to a fresh folder, starts Contents/Resources/engine/choir-engine with
 `env -i` (only HOME and a minimal PATH), inside macOS `sandbox-exec` that denies all network except
@@ -34,21 +41,31 @@ def rss_mb(pid):
 
 
 def main():
-    app_src = Path(sys.argv[1]).resolve()
-    secs = float(sys.argv[2]) if len(sys.argv) > 2 else 30.0
+    argv = sys.argv[1:]
+    online = "--online" in argv
+    keep_home = None
+    if "--home" in argv:
+        keep_home = Path(argv[argv.index("--home") + 1]).resolve()
+        argv = [a for i, a in enumerate(argv) if a != "--home" and (i == 0 or argv[i - 1] != "--home")]
+    argv = [a for a in argv if a != "--online"]
+    app_src = Path(argv[0]).resolve()
+    secs = float(argv[1]) if len(argv) > 1 else 30.0
     work = Path(tempfile.mkdtemp(prefix="choir_smoke_", dir=Path.home()))
     try:
         t = time.time()
         shutil.copytree(app_src, work / "app.app", symlinks=True)
         print(f"copied app in {time.time() - t:.1f}s")
-        home = work / "home"
-        home.mkdir()
+        home = keep_home or work / "home"
+        home.mkdir(parents=True, exist_ok=True)
         clip = make_demo_song(work / "clip", seconds=secs, name="practice_clip")
         engine = work / "app.app/Contents/Resources/engine/choir-engine"
         base = ["/usr/bin/env", "-i", f"HOME={home}", "PATH=/usr/bin:/bin", str(engine), "--port", "0", "--watch-parent"]
         probe = subprocess.run(["/usr/bin/sandbox-exec", "-p", SANDBOX, "/usr/bin/true"], capture_output=True)
-        sandboxed = probe.returncode == 0
-        print("network sandbox:", "ON (all but loopback denied)" if sandboxed else
+        sandboxed = probe.returncode == 0 and not online
+        if online:
+            print("network sandbox: OFF on purpose (first-run download rehearsal)")
+        if not online:
+          print("network sandbox:", "ON (all but loopback denied)" if sandboxed else
               "NOT AVAILABLE here (nested sandbox); watching sockets with lsof instead")
         cmd = (["/usr/bin/sandbox-exec", "-p", SANDBOX] if sandboxed else []) + base
         remote = set()
@@ -99,11 +116,15 @@ def main():
         t0 = time.time()
         st, j = call("POST", "/api/upload?name=practice_clip.wav&provider=htdemucs&consent=0", raw=Path(clip).read_bytes())
         assert st == 200, j
+        messages = set()
         while True:
             s = call("GET", "/api/state")[1]["job"]
+            messages.add(s["message"])
             if s["state"] != "running":
                 break
             time.sleep(0.5)
+        saw_first = any(m.startswith("First time only") for m in messages)
+        print("first-run message shown:", saw_first)
         split_s = time.time() - t0
         print(f"split: state={s['state']} error={s['error']!r} in {split_s:.1f}s for a {secs:.0f}s clip")
         if s["state"] != "done":
@@ -157,11 +178,16 @@ def main():
         print(f"engine pid {engine_pid} exit code {p.returncode}; own processes left running: {left}")
         print("non-loopback sockets seen:", sorted(remote) or "none")
         print(f"PEAK memory (sum of resident memory of the engine and its children): {peak[0]:.0f} MB")
-        ok = s["state"] == "done" and bool(files) and not left and not remote and extra_ok
+        model = list((home / "Library/Application Support/Choir Practice/models").rglob("*.safetensors"))
+        print("model in the app's data folder:", [str(m.relative_to(home)) for m in model])
+        if online:   # first run: must have downloaded, and said so; sockets to Hugging Face are expected
+            ok = s["state"] == "done" and bool(files) and not left and extra_ok and saw_first and bool(model)
+        else:        # later runs: from the cache, no message, no outside socket
+            ok = s["state"] == "done" and bool(files) and not left and not remote and extra_ok and not saw_first and bool(model)
         print("SMOKE", "PASS" if ok else "FAIL")
         return 0 if ok else 1
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        shutil.rmtree(work, ignore_errors=True)   # --home DIR is outside work and is kept
 
 
 sys.exit(main())
