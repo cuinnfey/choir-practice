@@ -57,6 +57,9 @@ class DefaultSplit(unittest.TestCase):
         ps = [mock.patch.object(harmony, "is_downloaded", return_value=downloaded),
               mock.patch.object(harmony, "check_memory_gate", side_effect=gate),
               mock.patch.object(harmony, "check_disk_gate"),
+              mock.patch.object(server, "is_downloaded", return_value=downloaded),
+              mock.patch.object(server, "check_disk_gate"),
+              mock.patch.object(server.HtdemucsSeparator, "weights_cached", return_value=True),
               mock.patch.object(harmony, "make_apply", return_value=(apply or (lambda x: x * 0.7), {"device": device}))]
         for p in ps:
             p.start()
@@ -96,15 +99,17 @@ class DefaultSplit(unittest.TestCase):
 
     def test_second_model_offline_keeps_the_song(self):
         self.engine(downloaded=False)
-        with mock.patch.object(harmony, "download_karaoke",
+        with mock.patch.object(server.harmony_download, "download_karaoke",
                                side_effect=ChoirError("I could not reach the internet.")):
             j = self.run_upload()
         self.assertEqual(j["state"], "done")
         m = self.app.meta()
         self.assertEqual(m["stems"], FOUR)
-        self.assertIn("I will try again with your next song", m["notice"])
-        self.assertIn("internet", m["notice"])
-        self.assertFalse(self.app.state()["voices"]["ask"])      # no extra question: the note says it
+        note = self.app.state()["song"]["notice"]
+        self.assertIn("press 'Yes, split them'", note)
+        self.assertNotIn("next song", note)
+        self.assertIn("internet", note)
+        self.assertTrue(self.app.state()["voices"]["ask"])       # M1: the question offers the retry
         self.assertFalse(list((self.app.proj / "stems").glob(".voices*")))
 
     def test_cancel_in_step_2_keeps_the_song(self):
@@ -116,14 +121,16 @@ class DefaultSplit(unittest.TestCase):
         self.assertEqual(j["state"], "done")
         m = self.app.meta()
         self.assertEqual(m["stems"], FOUR)
-        self.assertIn("You stopped step 2", m["notice"])
+        self.assertIn("You stopped step 2", self.app.state()["song"]["notice"])
+        self.assertTrue(self.app.state()["voices"]["ask"])
         self.assertFalse((self.app.proj / "stems" / "main_voice.wav").exists())
 
     def test_short_memory_refuses_politely(self):
         self.engine(gate=ChoirError("Your Mac is too busy to split a song right now."))
         j = self.run_upload()
         self.assertEqual(j["state"], "done")
-        self.assertIn("too busy", self.app.meta()["notice"])
+        self.assertIn("too busy", self.app.state()["song"]["notice"])
+        self.assertTrue(self.app.state()["voices"]["ask"])
 
     def test_a_crash_in_step_2_is_a_plain_note(self):
         def boom(x):
@@ -132,27 +139,26 @@ class DefaultSplit(unittest.TestCase):
         with mock.patch("traceback.print_exc"):
             j = self.run_upload()
         self.assertEqual(j["state"], "done")
-        self.assertIn("something went wrong", self.app.meta()["notice"])
+        self.assertIn("something went wrong", self.app.state()["song"]["notice"])
         self.assertEqual(self.app.meta()["stems"], FOUR)
 
-    def test_cpu_says_it_takes_longer(self):
+    def test_cpu_is_the_default_and_says_how_long(self):
         self.engine(device="cpu")
         self.run_upload()
-        slow = [m for m in self.msgs if "slower" in m]
-        self.assertTrue(slow)
-        self.assertIn("takes longer", slow[0])
-        self.assertIn("about 4 minutes", harmony._msg({"device": "cpu"}, 241))
+        self.assertFalse([m for m in self.msgs if "short of free memory" in m or "slower processor" in m])
+        self.assertIn("about 4 minutes", harmony._msg({"device": "cpu", "why": "default"}, 241))
         self.assertEqual(harmony._msg({"device": "mps"}, 241), harmony.STEP2)
-        self.assertIn("short of free memory", harmony._msg({"device": "cpu", "why": "memory"}, 60))
+        self.assertNotIn("short of free memory", harmony._msg({"device": "cpu", "why": "default"}, 60))
         self.assertIn("no usable Apple graphics chip", harmony._msg({"device": "cpu", "why": "nogpu"}, 60))
+        self.assertEqual(server.ETA_CPU, 1.3)
 
     def test_device_choice(self):
         pick = harmony.pick_device
-        self.assertEqual(pick(True, 12.0), ("mps", ""))
-        self.assertEqual(pick(True, 3.0), ("cpu", "memory"))          # a small Mac: the GPU needs about 4 GB more
-        self.assertEqual(pick(True, None), ("cpu", "memory"))         # memory unknown: take the safe one
-        self.assertEqual(pick(False, 12.0), ("cpu", "nogpu"))
-        self.assertEqual(pick(True, 12.0, "cpu"), ("cpu", "forced"))
+        self.assertEqual(pick(True), ("cpu", "default"))          # the GPU is never chosen on its own
+        self.assertEqual(pick(False), ("cpu", "default"))
+        self.assertEqual(pick(True, "mps"), ("mps", ""))          # CHOIR_VOICE_DEVICE=mps
+        self.assertEqual(pick(False, "mps"), ("cpu", "nogpu"))
+        self.assertEqual(pick(True, "cpu"), ("cpu", "forced"))
 
     def test_old_song_gets_a_one_time_question(self):
         self.engine()

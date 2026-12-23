@@ -24,12 +24,15 @@ from .export import describe, export_all, export_mix, fit_name, preset, unique_p
 from .guard import CLOUD_WARNING, separate_song
 from .mixer import settings_from_dict
 from . import harmony, updater
+from . import harmony_download, model_download
 from .harmony_download import DOWNLOAD_MB, is_downloaded
+from .model_download import download_htdemucs
+from .separators import DISK_GATE_GB, HtdemucsSeparator, check_disk_gate
 from .synth import TRUTH_SUFFIX, make_demo_song
 
 STEP1 = "Step 1 of 2: splitting the band from the singers"
 STEP1_SHARE = 0.35      # step 1 is about a third of the work on the Apple GPU (measured, see docs/results/v013_report.md)
-ETA_GPU, ETA_CPU = 1.3, 1.5    # seconds of work per second of song, for the page's first guess. Measured in the built app on a 16 GB Mac: 1.17 (step 2 on the GPU) and 1.27 (step 2 on the CPU); margin for slower Macs
+ETA_GPU, ETA_CPU = 1.3, 1.3    # seconds of work per second of song, for the page's first guess. Measured in the built app on a 16 GB Mac, step 2 on the CPU (the default): 1.28 and 1.20
 STATIC = Path(__file__).parent / "static"
 PORT = 8765
 MAX_UPLOAD = 1_000_000_000
@@ -134,8 +137,11 @@ class App:
 
     def state(self):
         m = self.meta()
+        shown = m
+        if m and m.get("voice_note"):          # the step-2 note lives apart so a later success can drop it
+            shown = dict(m, notice=(m.get("notice", "") + " " + m["voice_note"]).strip())
         return {
-            "song": m, "job": self.job.snapshot(), "providers": PROVIDERS,
+            "song": shown, "job": self.job.snapshot(), "providers": PROVIDERS,
             "cloud": {"enabled": self.settings.cloud_enabled, "cap": self.settings.max_usd_per_song,
                       "warning": CLOUD_WARNING},
             "default_folder": str(Path.home() / "Music" / "Choir Practice"),
@@ -178,6 +184,10 @@ class App:
             names += [harmony.MAIN, harmony.BACKING] if n == "vocals" else [n]
         m.update(stems=names, voice_split=True, voice_asked=True, voice_device=res["device"],
                  voice_seconds=round(res["seconds"], 1))     # for the person who measures or helps
+        m.pop("voice_note", None)
+        if res.get("main_quiet"):         # keep the files, say so, and hide the three main-voice presets
+            m["voice_main_quiet"] = True
+            m["voice_note"] = harmony.NO_MAIN_NOTE
         self._save_meta(m)
 
     def split_voices(self):
@@ -286,10 +296,10 @@ class App:
 
     def _voices_after(self, prog, lo):
         """Step 2 of a new song, run on the song that is already open. The song is usable without it, so
-        Cancel, no internet, no disk space, too little memory or any other failure only adds a plain note;
-        the next new song tries again."""
+        Cancel, no internet, no disk space, too little memory or any other failure only adds a plain note.
+        `voice_asked` stays unset, so the one-time question offers 'Yes, split them' again for this song."""
         gc.collect()      # hand step 1's memory back before the second model loads
-        tail = " Your song is ready the usual way, and I will try again with your next song."
+        tail = " Your song is ready the usual way. You can press 'Yes, split them' to try again."
         try:
             self._split_voices_now(prog, lo)
             return
@@ -304,10 +314,54 @@ class App:
         except Exception:
             traceback.print_exc(file=sys.stderr)
             note = "The main voice was not split from the backing voices: something went wrong." + tail
+        self._note_voices(note)
+
+    def _note_voices(self, note):
         m = self.meta()
-        m["notice"] = (m.get("notice", "") + " " + note).strip()
-        m["voice_asked"] = True
+        if not m:             # meta.json unreadable: nothing to add the note to, and the song is not lost
+            return
+        m["voice_note"] = note
         self._save_meta(m)
+
+    def _models_needed(self, provider):
+        """(htdemucs missing, karaoke missing) for a real song when downloads are allowed."""
+        if provider == "mock" or not self.settings.allow_model_download:
+            return False, False
+        htd = provider == "htdemucs" and not HtdemucsSeparator().weights_cached()
+        return htd, not is_downloaded(self.settings.home)
+
+    def _prefetch(self, prog, htd, kar, lo, hi):
+        """Before step 1: check the free space for BOTH models, then download them with one bar.
+        The song splitter failing blocks the song. The main-voice model failing only skips step 2:
+        returns the note, else ''."""
+        wh = sum(x[1] for x in model_download.FILES) if htd else 0
+        wk = sum(x[1] for x in harmony_download.FILES) if kar else 0
+        mb = (80 if htd else 0) + (DOWNLOAD_MB if kar else 0)      # 80 + 204 = 284, the sizes the guide names
+        what = "models" if htd and kar else "model"
+        msg = f"First time only: getting the song-splitting {what} (about {mb} MB)..."
+        tail = " Your song will be split the usual way. You can press 'Yes, split them' to try again."
+        opener = getattr(self, "opener", None)
+        try:
+            check_disk_gate(DISK_GATE_GB)
+        except ChoirError as e:
+            if htd:
+                raise
+            return f"The main voice was not split from the backing voices: {e}" + tail
+        tot = wh + wk
+
+        def bar(f0, f1):
+            return lambda f, m="": prog(lo + (hi - lo) * (f0 + (f1 - f0) * f), msg)
+        prog(lo, msg)
+        if htd:
+            download_htdemucs(HtdemucsSeparator().cache_root(), bar(0, wh / tot), opener)   # a failure blocks the song
+        if kar:
+            try:
+                harmony_download.download_karaoke(self.settings.home, bar(wh / tot, 1.0), opener)
+            except Cancelled:
+                raise
+            except ChoirError as e:
+                return f"The main voice was not split from the backing voices: {e}" + tail
+        return ""
 
     def open_upload(self, tmp_file: Path, name: str, provider: str, consent: bool):
         self._check_space()
@@ -320,15 +374,20 @@ class App:
         def work(prog):
             new = self._staging()
             try:
-                prog(0.02, "Reading the song")
-                song = import_audio(tmp_file, new / "src", should_stop=stop)
                 two = provider != "mock"          # every real song gets both steps; the demo has one
+                htd, kar = self._models_needed(provider)
+                base, skip = 0.05, ""
+                if htd or kar:                    # the one-time downloads come first, with their own part of the bar
+                    base = 0.3
+                    skip = self._prefetch(prog, htd, kar, 0.0, base)
+                prog(base if base > 0.05 else 0.02, "Reading the song")
+                song = import_audio(tmp_file, new / "src", should_stop=stop)
                 share = STEP1_SHARE if two else 1.0
 
                 def step1(f, m=""):
                     if two and m.startswith("Splitting"):
                         m = STEP1
-                    prog(0.05 + 0.95 * share * f, m)
+                    prog(base + (1 - base) * share * f, m)
                 res = separate_song(song, new / "stems", provider, self.settings, consent=consent,
                                     progress=step1)
                 tmp_file.unlink(missing_ok=True)  # the converted copy is in the project; free the space
@@ -337,7 +396,10 @@ class App:
                 shutil.rmtree(new, ignore_errors=True)
                 tmp_file.unlink(missing_ok=True)
             if two and "vocals" in res.stems:
-                self._voices_after(prog, 0.05 + 0.95 * share)
+                if skip:
+                    self._note_voices(skip)
+                else:
+                    self._voices_after(prog, base + (1 - base) * share)
         self.job.start("open", work)
 
     def _render(self, body, out_path, prog, fmt):

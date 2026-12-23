@@ -15,6 +15,7 @@ are in `cloud.py` and are wrapped by the safety rules in `guard.py`.
 from __future__ import annotations
 
 import shutil
+import sys
 from pathlib import Path
 from typing import Callable, Dict, Optional
 
@@ -98,9 +99,9 @@ def available_memory_gb() -> float | None:
 def check_memory_gate(min_gb: float) -> None:
     have = available_memory_gb()
     if have is not None and have < min_gb:
+        print(f"memory gate: {have:.1f} GB free, {min_gb:.1f} GB needed", file=sys.stderr)   # for the helper, not the teacher
         raise ChoirError("Your Mac is too busy to split a song right now. "
-                         "Please close other apps (like web browsers and Music), then try again.\n"
-                         f"(For the helper: {have:.1f} GB free, {min_gb:.1f} GB needed.)")
+                         "Please close other apps (like web browsers and Music), then try again.")
 
 
 def check_disk_gate(min_free_gb: float = DISK_GATE_GB, path: str = DATA_VOLUME) -> None:
@@ -108,7 +109,7 @@ def check_disk_gate(min_free_gb: float = DISK_GATE_GB, path: str = DATA_VOLUME) 
     if have < min_free_gb:
         raise ChoirError(
             f"There is not enough free space to set up the splitting engine "
-            f"({have:.0f} GB free, {min_free_gb:.0f} GB needed). Please free some space first.")
+            f"({have:.0f} GB free, {min_free_gb:.0f} GB needed). Please free some space and try again.")
 
 
 class HtdemucsSeparator(Separator):

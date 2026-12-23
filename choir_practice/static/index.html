@@ -174,14 +174,17 @@ async function post(url, body, raw, signal){
 }
 function setBusy(b){ busy=b; document.querySelectorAll("button").forEach(x=>{ if(x.id!=="cancel") x.disabled=b; });
   $("#cancel").hidden=!b; $("#cancel").disabled=false; $("#cancel").textContent="Cancel"; if(!b) $("#eta").textContent=""; }
-let t0=0, songSecs=0, lastSaved="";
+let t0=0, songSecs=0, lastSaved="", lastDl=null;
 function mins(s){ const m=Math.max(1,Math.round(s/60)); return m===1?"about 1 minute":"about "+m+" minutes"; }
 function eta(j){
   if((j.kind!=="open"&&j.kind!=="voices")||j.state!=="running") return "";
-  if((j.message||"").startsWith("First time only")) return "This only happens once. It needs the internet.";
-  const el=(Date.now()-t0)/1000;
-  if(j.progress>=0.2 && el>10) return "This takes "+mins(el/j.progress*(1-j.progress))+" more.";
-  const f=voiceInfo&&!voiceInfo.gpu?voiceInfo.eta_cpu:(voiceInfo?voiceInfo.eta_gpu:1.3);
+  if((j.message||"").startsWith("First time only")){ lastDl={t:Date.now(),p:j.progress,t0:t0}; return "This only happens once. It needs the internet."; }
+  if(lastDl&&lastDl.t0!==t0) lastDl=null;
+  if(lastDl&&j.progress<lastDl.p) lastDl=null;
+  const now=Date.now(), base=lastDl?lastDl:{t:t0,p:0};      // time and progress since the one-time download ended
+  const el=(now-base.t)/1000, done=j.progress-base.p, rest=1-base.p;
+  if(done/rest>=0.1 && el>10) return "This takes "+mins(el/done*(1-j.progress))+" more.";
+  const f=voiceInfo?voiceInfo.eta_cpu:1.3;
   if(j.kind==="voices") return "This takes "+mins(song.seconds*f*0.65+10)+".";
   if(songSecs>0) return "This takes "+mins(songSecs*f+20)+".";
   return "This takes a few minutes.";
@@ -240,15 +243,14 @@ async function refresh(s){
     sel.value="htdemucs"; $("#cloudbox").hidden = !s.cloud.enabled; }
   $("#welcome").hidden = !s.first_run;
   voiceInfo = s.voices;
-  $("#etahint").textContent = s.voices.gpu ? "On a fast Mac this takes about 1.3 times the song's length (a 4-minute song: about 5 minutes)."
-    : "Without the Apple graphics chip, or on a slower Mac, this takes longer: about 1.5 times the song's length or more.";
+  $("#etahint").textContent = "This takes about 1.3 times the song's length in total (a 4-minute song: about 5 minutes), or more on a slower Mac.";
   const nsong = s.song;
   const oldStems = song ? song.stems.join() : "";
   if(nsong && (!song || song.name!==nsong.name || song.seconds!==nsong.seconds || nsong.stems.join()!==oldStems)){ song=nsong; buildSong(); }
   else { song = nsong; showVoiceStep(voiceInfo); }
 }
 function showVoiceStep(v){
-  $("#voicepresets").hidden=!(song && song.stems.includes("main_voice"));
+  $("#voicepresets").hidden=!(song && song.stems.includes("main_voice")) || !!(song && song.voice_main_quiet);   // no main voice found: the three presets would give near silence
   $("#voicebox").hidden=!(song && v && v.ask);   // one-time question for a song made by an older version
 }
 function buildSong(){

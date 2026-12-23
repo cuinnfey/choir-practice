@@ -6,7 +6,7 @@ with the same cross-fades, so main + backing equals the vocals stem by construct
 then reads the three files back and measures the leftover (only 16-bit rounding should remain).
 
 The model downloads once on first use (harmony_download.py), is never bundled, and runs in
-chunks so memory stays low. Apple GPU (MPS) is used if it works, else the CPU.
+chunks so memory stays low. The CPU is the default; the Apple GPU (MPS) only when CHOIR_VOICE_DEVICE=mps.
 """
 from __future__ import annotations
 
@@ -25,7 +25,11 @@ CHUNK_S, OVERLAP_S = 4.0, 2.0   # 12 s pieces held 4.2 GB on the Apple GPU, 4 s 
 SUM_TOLERANCE = 0.01      # main + backing may differ from the vocals by at most 1% (-40 dB) of its level
 STEP2 = "Step 2 of 2: splitting the main voice from the backing voices"
 CPU_SECONDS_PER_SECOND = 0.9    # measured: 0.8 to 0.9 times the song's length on the CPU only (Apple silicon, 16 GB)
-MPS_MIN_FREE_GB = 6.5           # measured peak on the Apple GPU is 4.1 GB (4.9 GB with step 1's leftovers); keep 1.5 GB spare
+SILENT_ABS_RMS = 1e-4     # a leftover this small (about -80 dB) is rounding, even when the stem itself is nearly silent
+QUIET_MAIN_DB = -35.0     # main voice more than this far below the singers' part ...
+QUIET_MAIN_SHARE = 0.5    # ... for more than this share of the song (counting only seconds with singing) = not found
+QUIET_VOCALS_RMS = 10 ** (-60 / 20)   # a second quieter than -60 dBFS is not counted as singing
+NO_MAIN_NOTE = "The main voice could not be found in this song. Use the backing voices as the singers."
 ENGINE_MISSING = ("The main-voice splitting engine is not installed. This needs the 'torch' package "
                   "(several GB, the same one the song splitter uses). Ask the project owner to set it up.")
 
@@ -62,30 +66,26 @@ def load_model(folder: Path, device: str):
     return model.eval().to(device)
 
 
-def pick_device(mps_available: bool, free_gb: float | None, forced: str | None = None) -> tuple[str, str]:
-    """('mps' or 'cpu', why). The Apple GPU is used when it exists AND there is memory for it: measured in
-    the built app (torch 2.10), 4 s pieces peak at about 4.1 GB on the GPU and 1.4 GB on the CPU, while the
-    speed is nearly the same (0.7 vs 0.8 times the song's length). `forced` ('cpu' or 'mps', from the
-    CHOIR_VOICE_DEVICE environment variable) is only for tests and measuring. `why` is '' for the GPU,
-    'forced', 'nogpu' or 'memory' for the CPU."""
-    if forced in ("cpu", "mps"):
-        return forced, "forced"
-    if not mps_available:
-        return "cpu", "nogpu"
-    if free_gb is None or free_gb < MPS_MIN_FREE_GB:
-        return "cpu", "memory"
-    return "mps", ""
+def pick_device(mps_available: bool, forced: str | None = None) -> tuple[str, str]:
+    """('mps' or 'cpu', why). The CPU is the default: measured in the built app (torch 2.10) the Apple GPU is
+    only about 10% faster but peaks at about 4.1 GB instead of 1.4 GB. The GPU is used only when
+    CHOIR_VOICE_DEVICE=mps is set (`forced`) and the GPU exists. `why` is '' for the GPU, else 'default',
+    'forced' or 'nogpu'."""
+    if forced == "cpu":
+        return "cpu", "forced"
+    if forced == "mps":
+        return ("mps", "") if mps_available else ("cpu", "nogpu")
+    return "cpu", "default"
 
 
 def make_apply(folder: Path, device: str | None = None):
     """Returns (apply(chunk (n,2) float32) -> main (n,2), info dict). Falls back from MPS to CPU."""
     import torch
-    from .separators import available_memory_gb
     why = ""
     if device:
         dev = device
     else:
-        dev, why = pick_device(torch.backends.mps.is_available(), available_memory_gb(),
+        dev, why = pick_device(torch.backends.mps.is_available(),
                                os.environ.get("CHOIR_VOICE_DEVICE"))
     model = load_model(folder, dev)
     info = {"device": dev, "why": why}
@@ -114,31 +114,46 @@ def make_apply(folder: Path, device: str | None = None):
 
 
 def _msg(info: dict, seconds: float) -> str:
-    """The progress message. On the CPU it says plainly why, that this takes longer, and about how long."""
+    """The progress message. On the CPU (the default) it says about how long step 2 takes."""
     if info.get("device") != "cpu":
         return STEP2
     mins = max(1, round(seconds * CPU_SECONDS_PER_SECOND / 60))
-    reason = {"memory": "Your Mac is short of free memory, so I use the slower processor, which needs less memory",
-              "nogpu": "This Mac has no usable Apple graphics chip, so I use the slower processor",
-              "forced": "I am using the slower processor"
-              }.get(info.get("why"), "The Apple graphics chip did not work here, so I use the slower processor")
-    return f"{STEP2}. {reason}, and it takes longer: about {mins} minute{'s' if mins != 1 else ''}"
+    why = info.get("why")
+    reason = {"nogpu": "This Mac has no usable Apple graphics chip, so I use the processor",
+              "gpufail": "The Apple graphics chip did not work here, so I use the processor"
+              }.get(why)
+    tail = f"about {mins} minute{'s' if mins != 1 else ''}"
+    return f"{STEP2}: {tail}" if not reason else f"{STEP2}. {reason}: {tail}"
 
 
 def check_sum(vocals: Path, main: Path, backing: Path) -> dict:
-    """Read the three files back. rel_error = RMS(main + backing - vocals) / RMS(vocals)."""
+    """Read the three files back. rel_error = RMS(main + backing - vocals) / RMS(vocals); abs_rms is the
+    same leftover without dividing. main_quiet: for most seconds that have singing, the main voice is
+    more than 35 dB below the singers' part (the model found no lead voice)."""
     num = den = 0.0
+    count = 0
     worst = 0.0
+    sung = quiet = 0
     with WavReader(vocals) as rv, WavReader(main) as rm, WavReader(backing) as rb:
         if not (rv.frames == rm.frames == rb.frames):
             raise ChoirError("The two voice files do not match the singers' file in length.")
         for pos in range(0, rv.frames, SR * 20):
             a = to_stereo(rv.read(pos, SR * 20)).astype(np.float64)
-            d = to_stereo(rm.read(pos, SR * 20)).astype(np.float64) + \
-                to_stereo(rb.read(pos, SR * 20)).astype(np.float64) - a
-            num += float((d * d).sum()); den += float((a * a).sum())
+            m = to_stereo(rm.read(pos, SR * 20)).astype(np.float64)
+            d = m + to_stereo(rb.read(pos, SR * 20)).astype(np.float64) - a
+            num += float((d * d).sum()); den += float((a * a).sum()); count += d.size
             worst = max(worst, float(np.abs(d).max()) if len(d) else 0.0)
-    return {"rel_error": (num / den) ** 0.5 if den > 0 else 0.0, "max_abs": worst}
+            for s0 in range(0, len(a), SR):
+                av, mv = a[s0:s0 + SR], m[s0:s0 + SR]
+                ra = float(np.sqrt((av * av).mean()))
+                if ra >= QUIET_VOCALS_RMS:
+                    sung += 1
+                    rmn = float(np.sqrt((mv * mv).mean()))
+                    if rmn < ra * 10 ** (QUIET_MAIN_DB / 20):
+                        quiet += 1
+    return {"rel_error": (num / den) ** 0.5 if den > 0 else 0.0, "max_abs": worst,
+            "abs_rms": (num / count) ** 0.5 if count else 0.0,
+            "main_quiet": sung > 0 and quiet / sung > QUIET_MAIN_SHARE}
 
 
 def split_voices(vocals: Path, out_dir: Path, home: Path, progress=None, allow_download: bool = True,
@@ -189,7 +204,7 @@ def split_voices(vocals: Path, out_dir: Path, home: Path, progress=None, allow_d
                     oa_m.flush_to(starts[i + 1]); oa_b.flush_to(starts[i + 1])
             oa_m.finish(n); oa_b.finish(n)
         sums = check_sum(vocals, main_p, back_p)
-        if sums["rel_error"] > SUM_TOLERANCE:
+        if sums["rel_error"] > SUM_TOLERANCE and sums["abs_rms"] >= SILENT_ABS_RMS:
             raise ChoirError("The two voice parts do not add up to the original singers' part, "
                              "so I did not keep them.")
         out_dir.mkdir(parents=True, exist_ok=True)

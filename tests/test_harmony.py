@@ -157,7 +157,7 @@ class SplitTests(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), ["vocals.wav"])
 
     def test_a_model_that_breaks_the_sum_is_refused(self):
-        with mock.patch.object(harmony, "SUM_TOLERANCE", 1e-9), self.assertRaises(ChoirError):
+        with mock.patch.object(harmony, "SUM_TOLERANCE", 1e-9), mock.patch.object(harmony, "SILENT_ABS_RMS", 0.0), self.assertRaises(ChoirError):
             self.run_split()            # 16-bit rounding alone is more than 1e-9
         self.assertFalse((self.tmp / "main_voice.wav").exists())
 

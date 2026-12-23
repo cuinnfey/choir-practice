@@ -18,6 +18,7 @@ import os
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import urljoin, urlparse
 
 from .audio import ChoirError
 
@@ -37,6 +38,35 @@ BAD_FILE_MESSAGE = ("The model file I got was damaged, so I did not keep it. "
                     "Please try again in a moment.")
 NETWORK_ERRORS = (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError)
 CHUNK = 1 << 20
+BAD_HOST_MESSAGE = "I will not download from that address, so nothing was saved. Please try again later."
+# Hugging Face answers a download with a redirect to its own CDN. Read with a HEAD request on 2026-12-22
+# (both pinned files): https://huggingface.co/... -> https://us.aws.cdn.hf.co/xet-bridge-us/... (hf.co is
+# Hugging Face's own short domain). Anything else, and any plain http, is refused.
+ALLOWED_DOMAINS = ("huggingface.co", "hf.co")
+
+
+def host_ok(url: str) -> bool:
+    """https only, on huggingface.co / hf.co or a sub-domain of them (the same rule as the updater's
+    address check: an https address never ends on plain http, and the final host is checked too)."""
+    u = urlparse(url)
+    h = (u.hostname or "").lower()
+    return u.scheme == "https" and any(h == d or h.endswith("." + d) for d in ALLOWED_DOMAINS)
+
+
+class _CheckedRedirect(urllib.request.HTTPRedirectHandler):
+    """Check every hop BEFORE it is requested, not only the last one."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not host_ok(urljoin(req.full_url, newurl)):
+            raise ChoirError(BAD_HOST_MESSAGE)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def safe_open(url, timeout=30):
+    """urlopen with the address checks above on the first address and on every redirect."""
+    if not host_ok(url):
+        raise ChoirError(BAD_HOST_MESSAGE)
+    return urllib.request.build_opener(_CheckedRedirect).open(url, timeout=timeout)
 
 
 def snapshot_dir(cache_root: Path) -> Path:
@@ -50,7 +80,12 @@ def _fetch(url: str, dest: Path, size: int, sha: str, base: float, span: float, 
     got = 0
     try:
         try:
+            if not host_ok(url):
+                raise ChoirError(BAD_HOST_MESSAGE)
             with opener(url, timeout=30) as r, open(part, "wb") as f:
+                final = getattr(r, "geturl", lambda: url)()
+                if not host_ok(final):                 # after redirects: still https on an allowed host
+                    raise ChoirError(BAD_HOST_MESSAGE)
                 while True:
                     block = r.read(CHUNK)
                     if not block:
@@ -72,7 +107,7 @@ def _fetch(url: str, dest: Path, size: int, sha: str, base: float, span: float, 
 def download_htdemucs(cache_root: Path, progress=None, opener=None) -> None:
     """Fetch the weights into cache_root. `progress(fraction, message)` may raise to cancel.
     `opener(url, timeout=...)` is urllib's urlopen unless a test passes a fake."""
-    opener = opener or urllib.request.urlopen
+    opener = opener or safe_open
     snap = snapshot_dir(cache_root)
     snap.mkdir(parents=True, exist_ok=True)
     total = sum(s for _, s, _ in FILES)

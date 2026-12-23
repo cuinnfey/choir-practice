@@ -10,11 +10,10 @@ The files go to <app data folder>/models/karaoke_bs_roformer/.
 """
 from __future__ import annotations
 
-import urllib.request
 from pathlib import Path
 
 from .audio import ChoirError
-from .model_download import BAD_FILE_MESSAGE, OFFLINE_MESSAGE, _fetch
+from .model_download import BAD_FILE_MESSAGE, OFFLINE_MESSAGE, _fetch, safe_open
 
 REPO = "anvuew/karaoke_bs_roformer"
 REVISION = "0d4423d42e12cf2ba39ae09171028507b8a2a7be"
@@ -48,7 +47,7 @@ def download_karaoke(home: Path, progress=None, opener=None) -> Path:
     """Fetch the two files into model_dir(home) and return that folder.
     `progress(fraction, message)` may raise to cancel. `opener(url, timeout=...)` is urlopen
     unless a test passes a fake."""
-    opener = opener or urllib.request.urlopen
+    opener = opener or safe_open
     d = model_dir(home)
     d.mkdir(parents=True, exist_ok=True)
     total = sum(s for _, s, _ in FILES)
