@@ -213,11 +213,13 @@ class HtdemucsSeparator(Separator):
             oas = {s: OverlapAdd(writers[s]) for s in sources}
             try:
                 starts = list(range(0, max(n, 1), chunk))
+                if len(starts) > 1 and n - starts[-1] <= ov:
+                    starts.pop()   # a last piece shorter than the cross-fade would not fade cleanly: fold it into the one before
                 for i, s0 in enumerate(starts):
                     if progress:  # also lets the Cancel button stop us before each chunk
                         progress(i / len(starts), f"Splitting: part {i + 1} of {len(starts)}")
                     last = i == len(starts) - 1
-                    x = to_stereo(r.read(s0, chunk + (0 if last else ov)))
+                    x = to_stereo(r.read(s0, (n - s0) if last else chunk + ov))
                     y = apply(x, mean, std)
                     for k, name in enumerate(sources):
                         oas[name].add(y[k], s0, fade_in=0 if i == 0 else ov,

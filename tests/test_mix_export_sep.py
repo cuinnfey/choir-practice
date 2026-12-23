@@ -156,6 +156,23 @@ class Htdemucs(Base):
         self.assertEqual(len(read_all(out["a"])), len(read_all(self.song)))
         self.assertAlmostEqual(calls[-1], 1.0)
 
+    def test_last_piece_shorter_than_the_cross_fade(self):
+        # 4 s pieces, 2 s cross-fade. Song lengths whose last piece is tiny, exactly the fade, just over it, or whole.
+        def fake(chunk, mean, std):
+            return np.stack([chunk * 0.5, chunk * 0.5])
+        t = np.arange(SR * 30) / SR
+        full = (0.3 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+        for extra in (0.0, 0.01, 0.5, 1.5, 2.0, 2.01, 3.0):
+            n = int((12 + extra) * SR)
+            src = self.tmp / "tail.wav"
+            with WavWriter(src) as w:
+                w.write(np.stack([full[:n], full[:n]], axis=1))
+            sep = HtdemucsSeparator(chunk_s=4, overlap_s=2, apply_fn=fake, sources=["a", "b"], min_free_mem_gb=0)
+            out = sep.separate(src, self.tmp / "tail_out")
+            a, b, orig = read_all(out["a"]), read_all(out["b"]), read_all(src)
+            self.assertEqual(len(a), len(orig), extra)
+            self.assertLess(float(np.abs(a + b - orig).max()), 2e-4, f"extra={extra}")
+
     def test_disk_gate_refuses(self):
         with self.assertRaises(ChoirError) as c:
             check_disk_gate(min_free_gb=10 ** 9)
