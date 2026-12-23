@@ -240,8 +240,8 @@ async function refresh(s){
     sel.value="htdemucs"; $("#cloudbox").hidden = !s.cloud.enabled; }
   $("#welcome").hidden = !s.first_run;
   voiceInfo = s.voices;
-  $("#etahint").textContent = s.voices.gpu ? "On a fast Mac this takes about 1.3 times the song's length."
-    : "Without the Apple graphics chip this is slower: about 2 times the song's length.";
+  $("#etahint").textContent = s.voices.gpu ? "On a fast Mac this takes about 1.3 times the song's length (a 4-minute song: about 5 minutes)."
+    : "Without the Apple graphics chip, or on a slower Mac, this takes longer: about 1.5 times the song's length or more.";
   const nsong = s.song;
   const oldStems = song ? song.stems.join() : "";
   if(nsong && (!song || song.name!==nsong.name || song.seconds!==nsong.seconds || nsong.stems.join()!==oldStems)){ song=nsong; buildSong(); }

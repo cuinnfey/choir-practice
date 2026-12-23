@@ -29,7 +29,7 @@ from .synth import TRUTH_SUFFIX, make_demo_song
 
 STEP1 = "Step 1 of 2: splitting the band from the singers"
 STEP1_SHARE = 0.35      # step 1 is about a third of the work on the Apple GPU (measured, see docs/results/v013_report.md)
-ETA_GPU, ETA_CPU = 1.3, 2.0    # seconds of work per second of song, for the page: measured 1.06 on the Apple GPU path, 1.25 on the CPU path (16 GB Mac); margin for slower Macs
+ETA_GPU, ETA_CPU = 1.3, 1.5    # seconds of work per second of song, for the page's first guess. Measured in the built app on a 16 GB Mac: 1.17 (step 2 on the GPU) and 1.27 (step 2 on the CPU); margin for slower Macs
 STATIC = Path(__file__).parent / "static"
 PORT = 8765
 MAX_UPLOAD = 1_000_000_000

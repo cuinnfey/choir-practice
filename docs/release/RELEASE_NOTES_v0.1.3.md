@@ -6,7 +6,7 @@ It is for personal practice use.
 
 ## What is new in 0.1.3
 - **The main voice and the backing voices are now split for every new song.** One progress bar shows two steps: "Step 1 of 2: splitting the band from the singers", then "Step 2 of 2: splitting the main voice from the backing voices". New buttons: **Only the main voice**, **Only the backing voices**, **Main voice louder, backing voices quieter**, and a slider for each. The old buttons still work.
-- **Time:** about 1.3 times the song's length on a fast Mac with an Apple chip. If the Apple graphics chip does not work, the app uses the slower processor, says so, and takes longer.
+- **Time:** about 1.3 times the song's length on a fast Mac with an Apple chip (a 4-minute song took 4.7 to 5 minutes on the developer's Mac). If the Apple graphics chip does not work, or the Mac is short of free memory, step 2 uses the slower processor (3.4 minutes for a 4-minute song instead of 3.1), says so, and needs less memory.
 - **Two helper files are downloaded the first time** (80 MB and 204 MB, checked, with a Cancel button). If the second one cannot be downloaded (no internet, no space, Cancel, not enough memory), the song still gets the usual split, the app says so, and it tries again with the next song.
 - **Songs made with an older version** ask once: "Split the main voice from the backing voices for this song?"
 - **Make all practice tracks** now saves 12 files for a song with the new split (8 for an older song).
