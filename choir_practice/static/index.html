@@ -84,6 +84,10 @@
         <label><input type="checkbox" id="consent"> I understand and I agree for this song.</label>
       </div>
     </div>
+    <label class="small" style="display:block;margin-top:10px"><input type="checkbox" id="wantvoices">
+      Also split the main voice from the backing voices (takes about 1 more minute for every 3 minutes of song,
+      needs a one-time <span id="vmb">204</span> MB download)</label>
+    <p class="small">Off by default. It is not perfect: on thick harmonies some of the main voice stays in the backing voices.</p>
     <p class="small" id="songline">No song open yet. The demo song is made-up music, so you can try everything.</p>
   </section>
 
@@ -94,6 +98,15 @@
       <button data-preset="singers_forward" aria-pressed="false">Singers louder</button>
       <button data-preset="only_singers" aria-pressed="false">Only the singers</button>
       <button data-preset="everything" aria-pressed="false">Everything</button>
+    </div>
+    <div id="voicepresets" hidden>
+      <button data-preset="main_only" aria-pressed="false">Only the main voice</button>
+      <button data-preset="backing_only" aria-pressed="false">Only the backing voices</button>
+      <button data-preset="main_louder" aria-pressed="false">Main voice louder, backing voices quieter</button>
+    </div>
+    <div id="voicebox" hidden style="margin-top:8px">
+      <button id="splitvoices">Also split the main voice from the backing voices</button>
+      <span class="small" id="voicenote"></span>
     </div>
     <span id="custom" class="small" hidden>Custom mix</span>
     <div id="parts" style="margin-top:12px"></div>
@@ -134,15 +147,15 @@
     <button id="saveall">Make all practice tracks</button>
     <button id="openfolder">Show my practice tracks in Finder</button>
     <button id="showfile" hidden>Show the saved file</button>
-    <p class="small">"Make all practice tracks" saves every version of the song (without the singers, singers louder, only the singers, everything, and each part on its own) into a folder named after the song. It uses your speed, key and part of the song only if you changed them.</p>
+    <p class="small">"Make all practice tracks" saves every version of the song (without the singers, singers louder, only the singers, everything, and each part on its own; if the main voice was split off, also the main voice and backing voices versions) into a folder named after the song. It uses your speed, key and part of the song only if you changed them.</p>
     <p class="small">The file name says what is in it, for example "Song - Without the singers - 80% speed - +2 steps".</p>
   </section>
   <p class="small" id="verline" hidden>Choir Practice <span id="ver"></span> <button id="updcheck">Check for updates</button></p>
 </main>
 <script>
 const $ = s => document.querySelector(s);
-const NAMES = {vocals:"Singers", drums:"Drums", bass:"Bass", other:"Piano, guitar and the rest", accompaniment:"Band (everything but the singers)"};
-let song = null, st = {}, sec = null, semis = 0, label = "Practice mix", busy = false, cloudOn = false, warning = "";
+const NAMES = {vocals:"Singers", main_voice:"Main voice", backing_voices:"Backing voices", drums:"Drums", bass:"Bass", other:"Piano, guitar and the rest", accompaniment:"Band (everything but the singers)"};
+let voiceInfo = null, song = null, st = {}, sec = null, semis = 0, label = "Practice mix", busy = false, cloudOn = false, warning = "";
 
 function err(m){ const e=$("#err"); e.textContent=m||""; e.style.display=m?"block":"none"; if(m) e.scrollIntoView({block:"nearest"}); }
 function ok(m){ const e=$("#ok"); e.textContent=m||""; e.style.display=m?"block":"none"; }
@@ -164,10 +177,11 @@ function setBusy(b){ busy=b; document.querySelectorAll("button").forEach(x=>{ if
 let t0=0, songSecs=0, lastSaved="";
 function mins(s){ const m=Math.max(1,Math.round(s/60)); return m===1?"about 1 minute":"about "+m+" minutes"; }
 function eta(j){
-  if(j.kind!=="open"||j.state!=="running") return "";
+  if((j.kind!=="open"&&j.kind!=="voices")||j.state!=="running") return "";
   if((j.message||"").startsWith("First time only")) return "This only happens once. It needs the internet.";
   const el=(Date.now()-t0)/1000;
   if(j.progress>=0.2 && el>10) return "This takes "+mins(el/j.progress*(1-j.progress))+" more.";
+  if(j.kind==="voices") return "This takes "+mins(song.seconds*0.4+10)+".";
   if(songSecs>0) return "This takes "+mins(songSecs*0.6+20)+".";
   return "This takes a few minutes.";
 }
@@ -224,9 +238,21 @@ async function refresh(s){
     s.providers.filter(p=>!p.online||s.cloud.enabled).forEach(p=>sel.add(new Option(p.label,p.id)));
     sel.value="htdemucs"; $("#cloudbox").hidden = !s.cloud.enabled; }
   $("#welcome").hidden = !s.first_run;
+  voiceInfo = s.voices; $("#vmb").textContent = s.voices.mb;
   const nsong = s.song;
-  if(nsong && (!song || song.name!==nsong.name || song.seconds!==nsong.seconds)){ song=nsong; buildSong(); }
-  else song = nsong;
+  const oldStems = song ? song.stems.join() : "";
+  if(nsong && (!song || song.name!==nsong.name || song.seconds!==nsong.seconds || nsong.stems.join()!==oldStems)){ song=nsong; buildSong(); }
+  else { song = nsong; showVoiceStep(voiceInfo); }
+}
+function showVoiceStep(v){
+  const has=song && song.stems.includes("main_voice");
+  $("#voicepresets").hidden=!has;
+  $("#voicebox").hidden=!(song && v && v.available);
+  if(song && v && v.available){
+    const n=Math.max(1,Math.ceil(song.seconds*0.4/60));
+    $("#voicenote").textContent=`(takes about ${n} more minute${n>1?"s":""}`+(v.downloaded?"":`, needs a one-time ${v.mb} MB download`)+
+      "). It is not perfect on thick harmonies. Your song is not split again.";
+  }
 }
 function buildSong(){
   st = {}; song.stems.forEach(n=>st[n]={mute:false,solo:false,volume:1});
@@ -236,11 +262,12 @@ function buildSong(){
   const sb=$("#secbtns"); sb.innerHTML="";
   (song.sections||[]).forEach(x=>{ const b=document.createElement("button"); b.textContent=x.name+" ("+fmt(x.start)+"–"+fmt(x.end)+")";
     b.onclick=()=>{ sec=x.name; setT("from",x.start); setT("to",x.end); mark(b); }; sb.appendChild(b); });
-  mark($("#whole")); drawParts(); loadPresets();
+  mark($("#whole")); drawParts(); loadPresets(); showVoiceStep(voiceInfo);
 }
 function mark(b){ document.querySelectorAll("#s3 button").forEach(x=>x.classList.remove("on")); b.classList.add("on"); }
 // Which preset the mixer matches right now (null = none: a hand-set mix). `presets` is what /api/preset returns for each key.
-const PRESET_KEYS=["backing","singers_forward","only_singers","everything"];
+const PRESET_KEYS=["backing","singers_forward","only_singers","everything","main_only","backing_only","main_louder"];
+const VOICE_KEYS=["main_only","backing_only","main_louder"];   // only for a song whose main voice has been split off
 let PRESETS={};
 function activePreset(st,presets,tol=0.005){
   for(const k of PRESET_KEYS){ const p=presets[k]; if(!p) continue; const names=Object.keys(p);
@@ -248,13 +275,14 @@ function activePreset(st,presets,tol=0.005){
   return null;
 }
 function updatePresetLit(off){
-  const ready=song && PRESET_KEYS.every(k=>PRESETS[k]), k=(off||!ready)?null:activePreset(st,PRESETS);
+  const ready=song && PRESETS.everything, k=(off||!ready)?null:activePreset(st,PRESETS);
   document.querySelectorAll("[data-preset]").forEach(b=>{ const on=b.dataset.preset===k; b.classList.toggle("lit",on); b.setAttribute("aria-pressed",String(on)); });
   $("#custom").hidden = off || !ready || k!==null;
   if(!off && ready) label = k ? document.querySelector(`[data-preset="${k}"]`).textContent : "Custom mix";
 }
 async function loadPresets(){
-  try{ for(const k of PRESET_KEYS) PRESETS[k]=await post("/api/preset",{name:k}); }catch(e){ PRESETS={}; }
+  PRESETS={}; const has=song.stems.includes("main_voice");
+  try{ for(const k of PRESET_KEYS) if(has||!VOICE_KEYS.includes(k)) PRESETS[k]=await post("/api/preset",{name:k}); }catch(e){ PRESETS={}; }
   updatePresetLit();
 }
 function drawParts(){
@@ -291,6 +319,7 @@ function bodyAll(){
 }
 function keytext(){ $("#keyval").textContent = semis===0?"same":(semis>0?"+":"")+semis; }
 
+$("#splitvoices").onclick=()=>run("voices",()=>post("/api/voices"));
 $("#demo").onclick=()=>run("open",()=>post("/api/demo"));
 $("#pick").onclick=()=>$("#file").click();
 function openSong(f){
@@ -300,7 +329,7 @@ function openSong(f){
   songSecs=Math.max(30, f.size/(/\.wav$/i.test(f.name)?176400:20000));  // quick guess; the real number replaces it
   const a=new Audio(URL.createObjectURL(f)); a.onloadedmetadata=()=>{ if(isFinite(a.duration)) songSecs=a.duration; };
   run("open",()=>{ upAbort=new AbortController();
-    return post(`/api/upload?name=${encodeURIComponent(f.name)}&provider=${p}&consent=${c}`,f,true,upAbort.signal).finally(()=>{ upAbort=null; }); }); }
+    return post(`/api/upload?name=${encodeURIComponent(f.name)}&provider=${p}&consent=${c}&voices=${$("#wantvoices").checked?1:0}`,f,true,upAbort.signal).finally(()=>{ upAbort=null; }); }); }
 $("#file").onchange=e=>{ openSong(e.target.files[0]); e.target.value=""; };
 const dz=$("#drop");
 ["dragenter","dragover"].forEach(n=>dz.addEventListener(n,e=>{e.preventDefault(); dz.classList.add("over");}));

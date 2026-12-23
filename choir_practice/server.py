@@ -21,7 +21,8 @@ from .config import Settings
 from .export import describe, export_all, export_mix, fit_name, preset, unique_path, _safe
 from .guard import CLOUD_WARNING, separate_song
 from .mixer import settings_from_dict
-from . import updater
+from . import harmony, updater
+from .harmony_download import DOWNLOAD_MB, is_downloaded
 from .synth import TRUTH_SUFFIX, make_demo_song
 
 STATIC = Path(__file__).parent / "static"
@@ -136,8 +137,40 @@ class App:
             "first_run": not (self.settings.home / "welcomed").exists(),
             "update": {"enabled": bool(self.app_version and self.app_path), "version": self.app_version,
                        "folder": str(self.app_path.parent) if self.app_path else ""},
+            "voices": self.voices_state(m),
             "notice": updater.read_notice(),      # set by update_swap.sh after it put the old version back
         }
+
+    # ---- optional second step: main voice vs backing voices
+    def voices_state(self, m):
+        ok = bool(m) and "vocals" in m["stems"] and not m.get("voice_split") and m.get("provider") != "mock"
+        return {"available": ok, "done": bool(m and m.get("voice_split")), "downloaded": is_downloaded(self.settings.home),
+                "mb": DOWNLOAD_MB}
+
+    def _split_voices_now(self, prog, lo=0.0):
+        """Run the step on the open song's vocals stem, then swap the new stem list into meta.json.
+        HTDemucs is not run again. Cancel or any error leaves the song exactly as it was."""
+        m = self.meta()
+        if not m or not self.voices_state(m)["available"]:
+            raise ChoirError("This song cannot be split into main and backing voices right now.")
+        stems = self.proj / "stems"
+        harmony.split_voices(stems / "vocals.wav", stems, self.settings.home,
+                             lambda f, msg="": prog(lo + (1 - lo) * f, msg),
+                             allow_download=self.settings.allow_model_download,
+                             opener=getattr(self, "opener", None))
+        names = []
+        for n in m["stems"]:
+            names += [harmony.MAIN, harmony.BACKING] if n == "vocals" else [n]
+        m.update(stems=names, voice_split=True)
+        tmp = self.proj / "meta.json.tmp"
+        tmp.write_text(json.dumps(m))
+        os.replace(tmp, self.proj / "meta.json")
+
+    def split_voices(self):
+        if not self.meta():
+            raise ChoirError("Please open a song first.")
+        self._check_space()
+        self.job.start("voices", lambda prog: self._split_voices_now(prog))
 
     # ---- updates (the window program does the swap; see updater.py)
     def update_check(self, auto=False):
@@ -191,11 +224,12 @@ class App:
             raise ChoirError("There is very little free space on this Mac. Please free some space first "
                              "(a song needs about 1 GB while it is being split).")
 
-    def _finish_project(self, new, name, song, stems, sections, notice=""):
+    def _finish_project(self, new, name, song, stems, sections, notice="", provider=""):
         """Write meta.json into the new folder, then swap it in for the open song."""
         with WavReader(song) as r:
             secs = r.seconds
-        meta = {"name": name, "seconds": secs, "stems": list(stems), "sections": sections, "notice": notice}
+        meta = {"name": name, "seconds": secs, "stems": list(stems), "sections": sections, "notice": notice,
+                "provider": provider}
         (new / "meta.json").write_text(json.dumps(meta))
         old = self.proj.with_name(self.proj.name + ".old")
         shutil.rmtree(old, ignore_errors=True)
@@ -223,12 +257,12 @@ class App:
                 res = separate_song(song, new / "stems", "mock", self.settings,
                                     progress=lambda f, m="": prog(0.1 + 0.9 * f, m))
                 secs = json.loads((new / "src" / ("demo_song" + TRUTH_SUFFIX) / "sections.json").read_text())
-                self._finish_project(new, "Demo song", song, res.stems, secs)
+                self._finish_project(new, "Demo song", song, res.stems, secs, provider="mock")
             finally:
                 shutil.rmtree(new, ignore_errors=True)   # nothing left behind after a swap, a cancel or an error
         self.job.start("open", work)
 
-    def open_upload(self, tmp_file: Path, name: str, provider: str, consent: bool):
+    def open_upload(self, tmp_file: Path, name: str, provider: str, consent: bool, voices: bool = False):
         self._check_space()
 
         def stop():
@@ -244,10 +278,21 @@ class App:
                 res = separate_song(song, new / "stems", provider, self.settings, consent=consent,
                                     progress=lambda f, m="": prog(0.05 + 0.95 * f, m))
                 tmp_file.unlink(missing_ok=True)  # the converted copy is in the project; free the space
-                self._finish_project(new, Path(name).stem, song, res.stems, [], res.notice)
+                self._finish_project(new, Path(name).stem, song, res.stems, [], res.notice, res.provider_used)
             finally:
                 shutil.rmtree(new, ignore_errors=True)
                 tmp_file.unlink(missing_ok=True)
+            if voices:    # the song is already open and usable; this step is a bonus on top
+                try:
+                    self._split_voices_now(prog, 0.6)
+                except Cancelled:
+                    raise Cancelled("Stopped. The song is open and split the usual way. "
+                                    "The main-voice step was not done.")
+                except ChoirError as e:
+                    m = self.meta()
+                    m["notice"] = (m.get("notice", "") + " The song is ready, but the main-voice step did not work: "
+                                   + str(e)).strip()
+                    (self.proj / "meta.json").write_text(json.dumps(m))
         self.job.start("open", work)
 
     def _render(self, body, out_path, prog, fmt):
@@ -427,6 +472,8 @@ def make_handler(app: App):
                     app.welcomed()
                 elif u.path == "/api/open_folder":
                     app.open_folder(body.get("path"))
+                elif u.path == "/api/voices":
+                    app.split_voices()
                 elif u.path == "/api/preview":
                     app.preview(body)
                 elif u.path == "/api/export_all":
@@ -484,7 +531,7 @@ def make_handler(app: App):
             if n < MIN_UPLOAD:
                 tmp.unlink(missing_ok=True)
                 return self._err("That file is too small to be a song.")
-            app.open_upload(tmp, name, provider, consent)
+            app.open_upload(tmp, name, provider, consent, (q.get("voices") or ["0"])[0] == "1")
             self._json({"ok": True})
 
     return H
