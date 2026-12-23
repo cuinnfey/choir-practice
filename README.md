@@ -136,6 +136,9 @@ Mixer on song A: accompaniment-only, vocals-forward, a 20 s loop, -2 semitones a
 - **Standard library web server, no framework.** One less thing to install; listens on 127.0.0.1 only, rejects other Host names, and needs a custom header on every POST.
 - **Separator providers.** Local: `mock`, `htdemucs` (default), `htdemucs_ft` (same adapter, about 4x slower, not run), `roformer` (empty slot). Online: Replicate and LALAL.AI adapters written from their public docs, **never called**. See [providers](docs/providers.md) for prices, terms and links. OpenRouter is not a separator.
 
+## Optional: split the main voice from the backing voices
+After the usual split, a second step can split the singers into **Main voice** and **Backing voices** (backing = singers minus main voice, so the two add back to the singers' part). It is off by default and not perfect: on thick harmonies some main voice stays in the backing, and on some songs the model finds almost no main voice (see `docs/results/harmony_separation_report.md`). The first use downloads one 204 MB model (internet needed once). The model's page declares GPL-3.0 and nothing else; it is downloaded by your own Mac for personal use, is not made or endorsed by its authors, is not in the dmg, and a lawyer has not reviewed it. Try it from source: see the top of `docs/results/harmony_separation_report.md`.
+
 ## Honest limits
 
 - Standard models split a song into **vocals as one blob**, drums, bass and other. They do **not** give soprano, alto, tenor and bass. Splitting SATB harmony out of a mixed choir recording is research-grade and **not promised**.

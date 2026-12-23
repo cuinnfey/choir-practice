@@ -47,3 +47,12 @@ The `lameenc` MP3 encoder (LGPL) is installed with Demucs when the app is built,
 
 ## Not included
 No song, recording or sample audio is in the app. The demo song is made of generated tones.
+
+## Optional: main voice vs backing voices (downloaded on first use, NOT inside the app)
+If the user turns on "Also split the main voice from the backing voices", their Mac downloads one model once (204 MB):
+`karaoke_bs_roformer_anvuew.ckpt` and its 1,973-byte `.yaml`, from https://huggingface.co/anvuew/karaoke_bs_roformer (pinned revision, SHA-256 checked, checked against the model page on 2026-12-22).
+- The model page declares the licence **GPL-3.0** in its metadata. No other licence text is given (the page is one line: "dataset by becruily").
+- It is downloaded by the user's own Mac, for personal use. It is not bundled in any dmg, and nothing is uploaded.
+- It is not made or endorsed by its authors, and not made or endorsed by this project's author.
+- A lawyer has not reviewed this. Whether GPL-3.0 applies to model weights is unclear.
+- The network code to run it is `choir_practice/roformer.py`: a short re-write (plain PyTorch, no new package) of the architecture in the MIT-licensed `BS-RoFormer` by Phil Wang (lucidrains) and ZFTurbo's `Music-Source-Separation-Training` (MIT). No new dependency is added.
