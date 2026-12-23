@@ -59,7 +59,7 @@ Read the [install guide](docs/INSTALL_ON_MAC.html) and the [one-page guide](docs
 
 ## For developers
 ```
-./scripts/build_app.sh            # builds dist/ChoirPractice-<VERSION>-arm64.dmg (set VERSION=0.1.2; the weights are not bundled) (about 2.5 min; needs Python 3.13, Xcode tools, 25 GB free)
+./scripts/build_app.sh            # builds dist/ChoirPractice-<VERSION>-arm64.dmg (set VERSION=0.1.3; the weights are not bundled) (about 2.5 min; needs Python 3.13, Xcode tools, 25 GB free)
 .venv/bin/python scripts/smoke_app.py build/stage/ChoirPractice.app 30   # needs KEEP_SCRATCH=1 for the build
 PYTHONPATH=. .venv/bin/python -m unittest discover -s tests
 ./start.sh                        # run from source in a browser
@@ -136,8 +136,8 @@ Mixer on song A: accompaniment-only, vocals-forward, a 20 s loop, -2 semitones a
 - **Standard library web server, no framework.** One less thing to install; listens on 127.0.0.1 only, rejects other Host names, and needs a custom header on every POST.
 - **Separator providers.** Local: `mock`, `htdemucs` (default), `htdemucs_ft` (same adapter, about 4x slower, not run), `roformer` (empty slot). Online: Replicate and LALAL.AI adapters written from their public docs, **never called**. See [providers](docs/providers.md) for prices, terms and links. OpenRouter is not a separator.
 
-## Optional: split the main voice from the backing voices
-After the usual split, a second step can split the singers into **Main voice** and **Backing voices** (backing = singers minus main voice, so the two add back to the singers' part). It is off by default and not perfect: on thick harmonies some main voice stays in the backing, and on some songs the model finds almost no main voice (see `docs/results/harmony_separation_report.md`). The first use downloads one 204 MB model (internet needed once). The model's page declares GPL-3.0 and nothing else; it is downloaded by your own Mac for personal use, is not made or endorsed by its authors, is not in the dmg, and a lawyer has not reviewed it. Try it from source: see the top of `docs/results/harmony_separation_report.md`.
+## Main voice and backing voices (the default since 0.1.3)
+Every new song runs two steps in one go: HTDemucs splits the band from the singers (step 1 of 2), then a second model splits the singers into **Main voice** and **Backing voices** (backing = singers minus main voice, so the two add back to the singers' part; step 2 of 2). One progress bar, about 1.3 times the song's length on a fast Apple-silicon Mac, slower without the Apple GPU. It is not perfect: on thick harmonies some main voice stays in the backing, and on some songs the model finds almost no main voice (see `docs/results/harmony_separation_report.md`). The first use downloads two models (80 MB and 204 MB, internet needed once). If the second one cannot be fetched, the song still gets the normal split and the app tries again with the next song. Songs made by an older version are asked once whether to split them. How it works: `docs/results/v013_report.md`. The model's page declares GPL-3.0 and nothing else; it is downloaded by your own Mac for personal use, is not made or endorsed by its authors, is not in the dmg, and a lawyer has not reviewed it. Try it from source: see the top of `docs/results/harmony_separation_report.md`.
 
 ## Honest limits
 

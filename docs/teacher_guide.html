@@ -20,14 +20,15 @@
 <li><b>The button you chose is lit.</b> If you move a slider yourself, no button is lit and the page says "Custom mix".</li>
 <li><b>All tracks at once:</b> press <b>Make all practice tracks</b>. The app saves every version of the song (and each part on its own) in a folder named after the song, one after the other, and then shows the folder.</li>
 <li><b>New versions:</b> press <b>Check for updates</b> at the bottom of the window. If one is ready, press <b>Update</b>; the app downloads it, checks it, closes and opens again by itself.</li>
-<li><b>The first time you use your own song,</b> the app gets its song-splitting model from the internet (about 80 MB, a minute or two). It says so on the screen. After that it works without the internet.</li>
-<li><b>Choose a song.</b> Click <b>Try the demo song</b> to practise with made-up music. Drop a song on the box with the dotted line, or click <b>Choose a song from my Mac</b> to use your own (WAV, MP3 or M4A). Splitting a song takes a few minutes. Watch the bar at the top.</li>
+<li><b>The first time you use your own song,</b> the app gets two helper files from the internet (80 MB and 204 MB, a few minutes). It says so on the screen. You can press <b>Cancel</b>. After that it works without the internet.</li>
+<li><b>Choose a song.</b> Click <b>Try the demo song</b> to practise with made-up music. Drop a song on the box with the dotted line, or click <b>Choose a song from my Mac</b> to use your own (WAV, MP3 or M4A). Every song is split in two steps, and one bar shows both: <b>Step 1 of 2</b> splits the band from the singers, and <b>Step 2 of 2</b> splits the main voice from the backing voices. On a Mac with an Apple chip this takes about as long as the song itself, or a bit more. On a slower Mac it takes longer, and the app says so. Watch the bar at the top.</li>
 <li><b>What do you want to hear?</b> Click one big button:
  <ul>
  <li><b>Without the singers</b>: just the band, for the choir to sing along.</li>
  <li><b>Singers louder</b>: the singers stand out.</li>
  <li><b>Only the singers</b>: the voices alone.</li>
  <li><b>Everything</b>: the whole song.</li>
+ <li><b>Only the main voice</b>, <b>Only the backing voices</b> and <b>Main voice louder, backing voices quieter</b>: for practising the lead, or the harmony parts.</li>
  </ul>
  Want finer control? Each part has <b>Silence</b> (turn it off), <b>Only this</b> (hear just that part) and a loudness slider.</li>
 <li><b>Which part of the song?</b> Click <b>Whole song</b>, or a named part, or type a start and end like <b>1:30</b> and <b>2:10</b>. This repeats just that part.</li>
@@ -47,9 +48,11 @@
 
 <h2>Good to know</h2>
 <ul>
-<li>The voices come out as <b>one group</b>. The app cannot pull out just the sopranos or just the tenors from a recording of a whole choir.</li>
-<li>Splitting is not perfect. You may hear a little of the singers in the "without the singers" track.</li>
-<li>The app uses the internet to get its model (once), and about once a day it quietly asks the project's GitHub page if a newer version exists. Nothing about you or your songs is sent. After that nothing leaves your Mac, unless the person who set it up has switched on an online option, and then the app asks you first.</li>
+<li>The singers come out as a <b>main voice</b> and <b>backing voices</b> (all the backing singers together). The app cannot pull out just the sopranos or just the tenors from a recording of a whole choir.</li>
+<li>If the second step cannot be done (no internet the first time, not enough memory, or you pressed Cancel), the app still gives you the song split the usual way, tells you so, and tries again with your next song.</li>
+<li>A song you made with an older version asks once: "Split the main voice from the backing voices for this song?" Press <b>Yes, split them</b> to upgrade it.</li>
+<li>Splitting is not perfect. You may hear a little of the singers in the "without the singers" track. On thick harmonies, or when the lead is doubled, some of the main voice stays in the backing voices.</li>
+<li>The app uses the internet to get its two models (once), and about once a day it quietly asks the project's GitHub page if a newer version exists. Nothing about you or your songs is sent. After that nothing leaves your Mac, unless the person who set it up has switched on an online option, and then the app asks you first.</li>
 <li>Choir Practice is for personal practice use.</li>
 </ul>
 </body></html>

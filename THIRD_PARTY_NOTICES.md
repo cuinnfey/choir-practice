@@ -48,11 +48,11 @@ The `lameenc` MP3 encoder (LGPL) is installed with Demucs when the app is built,
 ## Not included
 No song, recording or sample audio is in the app. The demo song is made of generated tones.
 
-## Optional: main voice vs backing voices (downloaded on first use, NOT inside the app)
-If the user turns on "Also split the main voice from the backing voices", their Mac downloads one model once (204 MB):
+## Main voice vs backing voices model, the karaoke model (downloaded on first use, NOT inside the app)
+From version 0.1.3 every new song gets a second step that splits the main voice from the backing voices. The first time, the user's Mac downloads this model once (204 MB):
 `karaoke_bs_roformer_anvuew.ckpt` and its 1,973-byte `.yaml`, from https://huggingface.co/anvuew/karaoke_bs_roformer (pinned revision, SHA-256 checked, checked against the model page on 2026-12-22).
-- The model page declares the licence **GPL-3.0** in its metadata. No other licence text is given (the page is one line: "dataset by becruily").
-- It is downloaded by the user's own Mac, for personal use. It is not bundled in any dmg, and nothing is uploaded.
+- The model's Hugging Face card declares the licence **GPL-3.0** in its metadata and declares nothing else. No other licence text is given (the page is one line: "dataset by becruily").
+- It is downloaded by the user's own Mac on first use, for personal use. It is not bundled in any dmg, and nothing is uploaded. If it cannot be downloaded, the song is still split the usual way.
 - It is not made or endorsed by its authors, and not made or endorsed by this project's author.
-- A lawyer has not reviewed this. Whether GPL-3.0 applies to model weights is unclear.
-- The network code to run it is `choir_practice/roformer.py`: a short re-write (plain PyTorch, no new package) of the architecture in the MIT-licensed `BS-RoFormer` by Phil Wang (lucidrains) and ZFTurbo's `Music-Source-Separation-Training` (MIT). No new dependency is added.
+- **A lawyer has not reviewed this.** Whether GPL-3.0 applies to model weights is unclear.
+- The model code that runs it is `choir_practice/roformer.py`, written from MIT-licensed sources (plain PyTorch, no new package): the architecture in the MIT-licensed `BS-RoFormer` by Phil Wang (lucidrains) and ZFTurbo's `Music-Source-Separation-Training` (MIT). No new dependency is added.
