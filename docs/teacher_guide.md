@@ -5,8 +5,8 @@
 2. A window opens. While it works, do not close the window: the app asks you first. When you are finished, press **Command and Q**, or click the red dot. Nothing keeps running.
 
 ## Make a practice track
-1. **The first time you use your own song,** the app gets two helper files from the internet (80 MB and 204 MB, a few minutes). It says so on the screen. You can press **Cancel**. After that it works without the internet.
-2. **Choose a song.** Click **Try the demo song** to practise with made-up music. Drop a song on the box with the dotted line, or click **Choose a song from my Mac** to use your own (WAV, MP3 or M4A). Every song is split in two steps, and one bar shows both: **Step 1 of 2** splits the band from the singers, and **Step 2 of 2** splits the main voice from the backing voices. On a Mac with an Apple chip this takes about as long as the song itself, or a bit more. On a slower Mac it takes longer, and the app says so. Watch the bar at the top.
+1. **The first time you use your own song,** the app gets two helper files from the internet (about 284 MB in all, a few minutes). It says so on the screen, before the song is split, and needs about 25 GB of free space on the Mac. You can press **Cancel**. After that it works without the internet.
+2. **Choose a song.** Click **Try the demo song** to practise with made-up music. Drop a song on the box with the dotted line, or click **Choose a song from my Mac** to use your own (WAV, MP3 or M4A). Every song is split in two steps, and one bar shows both: **Step 1 of 2** splits the band from the singers, and **Step 2 of 2** splits the main voice from the backing voices. Both steps together take about 1.3 times the song's length (a 4-minute song: about 5 minutes), more on a slower Mac. Watch the bar at the top.
 2. **What do you want to hear?** Click one big button:
    - **Without the singers**: just the band, for the choir to sing along.
    - **Singers louder**: the singers stand out.
@@ -29,8 +29,9 @@ Your file appears in Music, then Choir Practice. Click **Show my practice tracks
 
 ## Good to know
 - The singers come out as a **main voice** and **backing voices** (all the backing singers together). The app cannot pull out just the sopranos or just the tenors from a recording of a whole choir.
-- If the second step cannot be done (no internet the first time, not enough memory, or you pressed Cancel), the app still gives you the song split the usual way, tells you so, and tries again with your next song.
+- If the second step cannot be done (no internet the first time, not enough memory, or you pressed Cancel), the app still gives you the song split the usual way, tells you so, and shows the question "Split the main voice from the backing voices for this song?" again. Press **Yes, split them** to try again ("No, thanks" stops it asking for that song). The next new song tries again by itself.
 - A song you made with an older version asks once: "Split the main voice from the backing voices for this song?" Press **Yes, split them** to upgrade it.
+- On some songs the app cannot find the main voice. Then it says "The main voice could not be found in this song. Use the backing voices as the singers." and hides the three main-voice buttons.
 - Splitting is not perfect. You may hear a little of the singers in the "without the singers" track. On thick harmonies, or when the lead is doubled, some of the main voice stays in the backing voices.
 - The app uses the internet to get its two models (once), and about once a day it quietly asks the project's GitHub page if a newer version exists. Nothing about you or your songs is sent. After that nothing leaves your Mac, unless the person who set it up has switched on an online option, and then the app asks you first.
 - Choir Practice is for personal practice use.

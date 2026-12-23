@@ -55,7 +55,7 @@ After publishing, open the page in a private browser window and check the `.dmg`
 2. What to look for:
    - The app downloads, closes and opens again by itself. The bottom of the window says **0.1.3**.
    - No second Gatekeeper warning appears.
-   - Open a song: the progress bar says **Step 1 of 2** and **Step 2 of 2** (the first time it downloads 204 MB more; the 80 MB one is already on this Mac if you ran 0.1.2 with a song). The new buttons **Only the main voice** and **Only the backing voices** show up.
+   - Open a song: the progress bar says **Step 1 of 2** and **Step 2 of 2** (the installed app has no models yet, so the first song downloads about 284 MB first: 80 MB and 204 MB). The new buttons **Only the main voice** and **Only the backing voices** show up.
    - No hidden backup is left: `ls -a /Applications | grep -i "choir"` shows only `Choir Practice.app` (no `.Choir Practice.previous.app`, no `.update.app`).
    - The log has the lines "swapped ..." and "new app started; old backup removed": `cat "$HOME/Library/Logs/Choir Practice/update.log"`
 3. If it fails, the log says why. If the new app would not start, the old version comes back by itself and shows "The update did not work, so I put your old version back."

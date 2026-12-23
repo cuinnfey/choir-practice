@@ -6,8 +6,8 @@ It is for personal practice use.
 
 ## What is new in 0.1.3
 - **The main voice and the backing voices are now split for every new song.** One progress bar shows two steps: "Step 1 of 2: splitting the band from the singers", then "Step 2 of 2: splitting the main voice from the backing voices". New buttons: **Only the main voice**, **Only the backing voices**, **Main voice louder, backing voices quieter**, and a slider for each. The old buttons still work.
-- **Time:** about 1.3 times the song's length on a fast Mac with an Apple chip (a 4-minute song took 4.7 to 5 minutes on the developer's Mac). If the Apple graphics chip does not work, or the Mac is short of free memory, step 2 uses the slower processor (3.4 minutes for a 4-minute song instead of 3.1), says so, and needs less memory.
-- **Two helper files are downloaded the first time** (80 MB and 204 MB, checked, with a Cancel button). If the second one cannot be downloaded (no internet, no space, Cancel, not enough memory), the song still gets the usual split, the app says so, and it tries again with the next song.
+- **Time:** about 1.3 times the song's length in total (a 4-minute song took about 5 minutes on the developer's Mac, step 2 about 3.4 minutes). Step 2 runs on the processor, not the Apple graphics chip: the chip was only about 10% faster and needed about 2.6 times the memory.
+- **Two helper files are downloaded the first time** (about 284 MB in all, checked, with a Cancel button), before step 1 starts, with one progress bar and a free-space check (25 GB). Downloads only use https from huggingface.co and its own download hosts. If the second one cannot be downloaded or step 2 cannot run (no internet, no space, Cancel, not enough memory), the song still gets the usual split, the app says so, and the question "Split the main voice ...?" offers "Yes, split them" to try again for that song.
 - **Songs made with an older version** ask once: "Split the main voice from the backing voices for this song?"
 - **Make all practice tracks** now saves 12 files for a song with the new split (8 for an older song).
 - Fixed: a tiny error in the last two seconds of some songs, when the song's length left a very short last piece in the first step.
@@ -34,7 +34,7 @@ To check the download is not damaged, compare the SHA-256 number in `SHA256SUMS.
 ## Honest limits
 - The singers come out as a **main voice** and **all the backing singers together**. The app cannot split sopranos, altos, tenors and basses.
 - The split is not perfect. On thick harmonies some of the main voice stays in the backing voices. When the lead is doubled, or sung very quietly, the model can get it wrong.
-- On a Mac without the Apple graphics chip, or a slow one, it takes much longer. A Mac mini with 8 GB has not been timed. With little memory the app asks you to close other apps.
+- On a slow Mac it takes longer. When the main voice cannot be found (very quiet or doubled lead), the app says so and hides the three main-voice buttons. A Mac mini with 8 GB has not been timed. With little memory the app asks you to close other apps.
 - No MP3 export (WAV and M4A only).
 - Not signed or notarized by Apple (see above).
 - The first-run downloads and the update were tested on the developer's Mac only.
