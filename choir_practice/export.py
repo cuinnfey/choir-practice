@@ -16,19 +16,32 @@ MAX_SEMITONES = 12
 HEADROOM = 0.97
 
 
+VOICE_STEMS = ("vocals", "main_voice", "backing_voices")
+
+
 def preset(name: str, stems) -> Dict[str, StemSetting]:
     """Plain-word presets for the teacher. `stems` is the list of stem names."""
     s = {n: StemSetting() for n in stems}
-    voice = "vocals" if "vocals" in s else None
+    voices = [n for n in VOICE_STEMS if n in s]       # 'vocals', or main + backing after the optional split
     if name == "backing":          # no singers
-        if voice:
-            s[voice].mute = True
+        for n in voices:
+            s[n].mute = True
     elif name == "singers_forward":  # singers loud, band quiet
         for n in s:
-            s[n].volume = 1.0 if n == voice else 0.35
+            s[n].volume = 1.0 if n in voices else 0.35
     elif name == "only_singers":
-        if voice:
-            s[voice].solo = True
+        for n in voices:
+            s[n].solo = True
+    elif name in ("main_only", "backing_only", "main_louder"):
+        if "main_voice" not in s or "backing_voices" not in s:
+            raise ChoirError("This song has not had its main voice split from the backing voices yet.")
+        if name == "main_only":
+            s["main_voice"].solo = True
+        elif name == "backing_only":
+            s["backing_voices"].solo = True
+        else:                      # main voice up front, backing voices and band tucked in
+            for n in s:
+                s[n].volume = 1.0 if n == "main_voice" else (0.4 if n == "backing_voices" else 0.35)
     elif name != "everything":
         raise ChoirError("I do not know that preset.")
     return s
@@ -170,7 +183,10 @@ def describe(label: str, semitones: float, tempo: float, section: str | None) ->
 # ---- "Make all practice tracks": one file per preset, then one per separate part
 PRESET_LABELS = (("backing", "Without the singers"), ("singers_forward", "Singers louder"),
                  ("only_singers", "Only the singers"), ("everything", "Everything"))
-PART_LABELS = {"vocals": "Part - Singers", "drums": "Part - Drums", "bass": "Part - Bass",
+VOICE_PRESET_LABELS = (("main_only", "Only the main voice"), ("backing_only", "Only the backing voices"),
+                       ("main_louder", "Main voice louder, backing voices quieter"))
+PART_LABELS = {"main_voice": "Part - Main voice", "backing_voices": "Part - Backing voices",
+               "vocals": "Part - Singers", "drums": "Part - Drums", "bass": "Part - Bass",
                "other": "Part - Other instruments"}
 
 
@@ -179,9 +195,11 @@ def plan_all(stems) -> list:
     the song does not have are skipped; each separate part is that part alone."""
     out = []
     for key, label in PRESET_LABELS:
-        if key in ("backing", "only_singers", "singers_forward") and "vocals" not in stems:
+        if key in ("backing", "only_singers", "singers_forward") and not any(v in stems for v in VOICE_STEMS):
             continue
         out.append((label, preset(key, stems)))
+    if "main_voice" in stems and "backing_voices" in stems:
+        out += [(label, preset(key, stems)) for key, label in VOICE_PRESET_LABELS]
     for n in stems:
         s = preset("everything", stems)
         s[n].solo = True
