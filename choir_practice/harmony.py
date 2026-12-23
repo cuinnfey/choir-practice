@@ -23,6 +23,8 @@ from .separators import DISK_GATE_GB, MIN_FREE_MEM_GB, check_disk_gate, check_me
 MAIN, BACKING = "main_voice", "backing_voices"
 CHUNK_S, OVERLAP_S = 4.0, 2.0   # 12 s pieces held 4.2 GB on the Apple GPU, 4 s pieces 2.0 GB (see report)
 SUM_TOLERANCE = 0.01      # main + backing may differ from the vocals by at most 1% (-40 dB) of its level
+STEP2 = "Step 2 of 2: splitting the main voice from the backing voices"
+CPU_SECONDS_PER_SECOND = 0.9    # measured: 210 s for a 241 s song on the CPU only (Apple silicon, 16 GB)
 ENGINE_MISSING = ("The main-voice splitting engine is not installed. This needs the 'torch' package "
                   "(several GB, the same one the song splitter uses). Ask the project owner to set it up.")
 
@@ -89,6 +91,15 @@ def make_apply(folder: Path, device: str | None = None):
     return apply, info
 
 
+def _msg(device: str, seconds: float) -> str:
+    """The progress message. On the CPU it says plainly that this takes longer, and about how long."""
+    if device != "cpu":
+        return STEP2
+    mins = max(1, round(seconds * CPU_SECONDS_PER_SECOND / 60))
+    return (f"{STEP2}. The Apple graphics chip is not working here, so this uses the slower "
+            f"processor and takes longer: about {mins} minute{'s' if mins != 1 else ''}")
+
+
 def check_sum(vocals: Path, main: Path, backing: Path) -> dict:
     """Read the three files back. rel_error = RMS(main + backing - vocals) / RMS(vocals)."""
     num = den = 0.0
@@ -128,7 +139,7 @@ def split_voices(vocals: Path, out_dir: Path, home: Path, progress=None, allow_d
             base = 0.3
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
         check_memory_gate(min_free_mem_gb)
-        prog(base, "Loading the main-voice model")
+        prog(base, STEP2)
         apply_fn, info = make_apply(model_dir(home), device)
     tmp = out_dir / ".voices.tmp"
     tmp.mkdir(parents=True, exist_ok=True)
@@ -142,7 +153,7 @@ def split_voices(vocals: Path, out_dir: Path, home: Path, progress=None, allow_d
             if len(starts) > 1 and n - starts[-1] <= ov:
                 starts.pop()      # a last piece shorter than the cross-fade would not fade out cleanly: fold it in
             for i, s0 in enumerate(starts):
-                prog(base + (1 - base) * i / len(starts), f"Splitting voices: part {i + 1} of {len(starts)}")
+                prog(base + (1 - base) * i / len(starts), _msg(info["device"], n / SR))
                 last = i == len(starts) - 1
                 x = to_stereo(r.read(s0, (n - s0) if last else chunk + ov))
                 y = apply_fn(x)[: len(x)]
@@ -166,6 +177,6 @@ def split_voices(vocals: Path, out_dir: Path, home: Path, progress=None, allow_d
             tmp.rmdir()
         except OSError:
             pass
-    prog(1.0, "Splitting voices: done")
+    prog(1.0, STEP2)
     return {"main": out_dir / f"{MAIN}.wav", "backing": out_dir / f"{BACKING}.wav",
             "device": info["device"], "seconds": time.time() - t0, **sums}

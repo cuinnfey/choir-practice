@@ -3,7 +3,9 @@ unless online splitting has been switched on in the settings file and accepted f
 from __future__ import annotations
 
 import errno
+import gc
 import json
+import platform
 import os
 import re
 import shutil
@@ -25,6 +27,9 @@ from . import harmony, updater
 from .harmony_download import DOWNLOAD_MB, is_downloaded
 from .synth import TRUTH_SUFFIX, make_demo_song
 
+STEP1 = "Step 1 of 2: splitting the band from the singers"
+STEP1_SHARE = 0.35      # step 1 is about a third of the work on the Apple GPU (measured, see docs/results/v013_report.md)
+ETA_GPU, ETA_CPU = 1.3, 2.0    # seconds of work per second of song, for the page's first guess (re-set from the measurement)
 STATIC = Path(__file__).parent / "static"
 PORT = 8765
 MAX_UPLOAD = 1_000_000_000
@@ -143,9 +148,19 @@ class App:
 
     # ---- optional second step: main voice vs backing voices
     def voices_state(self, m):
+        """`available`: this song can still get the step (it has a vocals stem and is not the demo).
+        `ask`: show the one-time question (a song made by an older version, or one where the step was
+        never tried). It is asked once per song: `voice_asked` is saved in meta.json."""
         ok = bool(m) and "vocals" in m["stems"] and not m.get("voice_split") and m.get("provider") != "mock"
-        return {"available": ok, "done": bool(m and m.get("voice_split")), "downloaded": is_downloaded(self.settings.home),
-                "mb": DOWNLOAD_MB}
+        return {"available": ok, "ask": ok and not m.get("voice_asked"),
+                "done": bool(m and m.get("voice_split")), "downloaded": is_downloaded(self.settings.home),
+                "mb": DOWNLOAD_MB, "gpu": sys.platform == "darwin" and platform.machine() == "arm64",
+                "eta_gpu": ETA_GPU, "eta_cpu": ETA_CPU}
+
+    def _save_meta(self, m):
+        tmp = self.proj / "meta.json.tmp"
+        tmp.write_text(json.dumps(m))
+        os.replace(tmp, self.proj / "meta.json")
 
     def _split_voices_now(self, prog, lo=0.0):
         """Run the step on the open song's vocals stem, then swap the new stem list into meta.json.
@@ -161,16 +176,22 @@ class App:
         names = []
         for n in m["stems"]:
             names += [harmony.MAIN, harmony.BACKING] if n == "vocals" else [n]
-        m.update(stems=names, voice_split=True)
-        tmp = self.proj / "meta.json.tmp"
-        tmp.write_text(json.dumps(m))
-        os.replace(tmp, self.proj / "meta.json")
+        m.update(stems=names, voice_split=True, voice_asked=True)
+        self._save_meta(m)
 
     def split_voices(self):
+        """Only for a song that has the vocals stem but no split yet (made by an older version)."""
         if not self.meta():
             raise ChoirError("Please open a song first.")
         self._check_space()
         self.job.start("voices", lambda prog: self._split_voices_now(prog))
+
+    def voices_declined(self):
+        """The teacher said no to the one-time question: do not ask again for this song."""
+        m = self.meta()
+        if m:
+            m["voice_asked"] = True
+            self._save_meta(m)
 
     # ---- updates (the window program does the swap; see updater.py)
     def update_check(self, auto=False):
@@ -262,7 +283,32 @@ class App:
                 shutil.rmtree(new, ignore_errors=True)   # nothing left behind after a swap, a cancel or an error
         self.job.start("open", work)
 
-    def open_upload(self, tmp_file: Path, name: str, provider: str, consent: bool, voices: bool = False):
+    def _voices_after(self, prog, lo):
+        """Step 2 of a new song, run on the song that is already open. The song is usable without it, so
+        Cancel, no internet, no disk space, too little memory or any other failure only adds a plain note;
+        the next new song tries again."""
+        gc.collect()      # hand step 1's memory back before the second model loads
+        tail = " Your song is ready the usual way, and I will try again with your next song."
+        try:
+            self._split_voices_now(prog, lo)
+            return
+        except Cancelled:
+            note = "You stopped step 2, so the main voice was not split from the backing voices." + tail
+        except ChoirError as e:
+            note = f"The main voice was not split from the backing voices: {e}" + tail
+        except OSError as e:
+            traceback.print_exc(file=sys.stderr)
+            note = ("The main voice was not split from the backing voices: "
+                    + (DISK_FULL if e.errno == errno.ENOSPC else "something went wrong.") + tail)
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            note = "The main voice was not split from the backing voices: something went wrong." + tail
+        m = self.meta()
+        m["notice"] = (m.get("notice", "") + " " + note).strip()
+        m["voice_asked"] = True
+        self._save_meta(m)
+
+    def open_upload(self, tmp_file: Path, name: str, provider: str, consent: bool):
         self._check_space()
 
         def stop():
@@ -275,24 +321,22 @@ class App:
             try:
                 prog(0.02, "Reading the song")
                 song = import_audio(tmp_file, new / "src", should_stop=stop)
+                two = provider != "mock"          # every real song gets both steps; the demo has one
+                share = STEP1_SHARE if two else 1.0
+
+                def step1(f, m=""):
+                    if two and m.startswith("Splitting"):
+                        m = STEP1
+                    prog(0.05 + 0.95 * share * f, m)
                 res = separate_song(song, new / "stems", provider, self.settings, consent=consent,
-                                    progress=lambda f, m="": prog(0.05 + 0.95 * f, m))
+                                    progress=step1)
                 tmp_file.unlink(missing_ok=True)  # the converted copy is in the project; free the space
                 self._finish_project(new, Path(name).stem, song, res.stems, [], res.notice, res.provider_used)
             finally:
                 shutil.rmtree(new, ignore_errors=True)
                 tmp_file.unlink(missing_ok=True)
-            if voices:    # the song is already open and usable; this step is a bonus on top
-                try:
-                    self._split_voices_now(prog, 0.6)
-                except Cancelled:
-                    raise Cancelled("Stopped. The song is open and split the usual way. "
-                                    "The main-voice step was not done.")
-                except ChoirError as e:
-                    m = self.meta()
-                    m["notice"] = (m.get("notice", "") + " The song is ready, but the main-voice step did not work: "
-                                   + str(e)).strip()
-                    (self.proj / "meta.json").write_text(json.dumps(m))
+            if two and "vocals" in res.stems:
+                self._voices_after(prog, 0.05 + 0.95 * share)
         self.job.start("open", work)
 
     def _render(self, body, out_path, prog, fmt):
@@ -474,6 +518,8 @@ def make_handler(app: App):
                     app.open_folder(body.get("path"))
                 elif u.path == "/api/voices":
                     app.split_voices()
+                elif u.path == "/api/voices_declined":
+                    app.voices_declined()
                 elif u.path == "/api/preview":
                     app.preview(body)
                 elif u.path == "/api/export_all":
@@ -531,7 +577,7 @@ def make_handler(app: App):
             if n < MIN_UPLOAD:
                 tmp.unlink(missing_ok=True)
                 return self._err("That file is too small to be a song.")
-            app.open_upload(tmp, name, provider, consent, (q.get("voices") or ["0"])[0] == "1")
+            app.open_upload(tmp, name, provider, consent)
             self._json({"ok": True})
 
     return H

@@ -84,10 +84,9 @@
         <label><input type="checkbox" id="consent"> I understand and I agree for this song.</label>
       </div>
     </div>
-    <label class="small" style="display:block;margin-top:10px"><input type="checkbox" id="wantvoices">
-      Also split the main voice from the backing voices (takes about 1 more minute for every 3 minutes of song,
-      needs a one-time <span id="vmb">204</span> MB download)</label>
-    <p class="small">Off by default. It is not perfect: on thick harmonies some of the main voice stays in the backing voices.</p>
+    <p class="small" id="twosteps" style="margin-top:10px">Every song is split in two steps: first the band from the singers, then the main voice from the backing voices.
+      <span id="etahint"></span> The first time, the app downloads two helper files (80 MB and 204 MB). It is not perfect:
+      on thick harmonies some of the main voice stays in the backing voices.</p>
     <p class="small" id="songline">No song open yet. The demo song is made-up music, so you can try everything.</p>
   </section>
 
@@ -104,9 +103,10 @@
       <button data-preset="backing_only" aria-pressed="false">Only the backing voices</button>
       <button data-preset="main_louder" aria-pressed="false">Main voice louder, backing voices quieter</button>
     </div>
-    <div id="voicebox" hidden style="margin-top:8px">
-      <button id="splitvoices">Also split the main voice from the backing voices</button>
-      <span class="small" id="voicenote"></span>
+    <div id="voicebox" class="note" hidden style="margin-top:8px">
+      <p id="voicenote">Split the main voice from the backing voices for this song?</p>
+      <button class="primary" id="voiceyes">Yes, split them</button>
+      <button id="voiceno">No, thanks</button>
     </div>
     <span id="custom" class="small" hidden>Custom mix</span>
     <div id="parts" style="margin-top:12px"></div>
@@ -181,8 +181,9 @@ function eta(j){
   if((j.message||"").startsWith("First time only")) return "This only happens once. It needs the internet.";
   const el=(Date.now()-t0)/1000;
   if(j.progress>=0.2 && el>10) return "This takes "+mins(el/j.progress*(1-j.progress))+" more.";
-  if(j.kind==="voices") return "This takes "+mins(song.seconds*0.4+10)+".";
-  if(songSecs>0) return "This takes "+mins(songSecs*0.6+20)+".";
+  const f=voiceInfo&&!voiceInfo.gpu?voiceInfo.eta_cpu:(voiceInfo?voiceInfo.eta_gpu:1.3);
+  if(j.kind==="voices") return "This takes "+mins(song.seconds*f*0.65+10)+".";
+  if(songSecs>0) return "This takes "+mins(songSecs*f+20)+".";
   return "This takes a few minutes.";
 }
 
@@ -238,21 +239,17 @@ async function refresh(s){
     s.providers.filter(p=>!p.online||s.cloud.enabled).forEach(p=>sel.add(new Option(p.label,p.id)));
     sel.value="htdemucs"; $("#cloudbox").hidden = !s.cloud.enabled; }
   $("#welcome").hidden = !s.first_run;
-  voiceInfo = s.voices; $("#vmb").textContent = s.voices.mb;
+  voiceInfo = s.voices;
+  $("#etahint").textContent = s.voices.gpu ? "On a fast Mac this takes about 1.3 times the song's length."
+    : "Without the Apple graphics chip this is slower: about 2 times the song's length.";
   const nsong = s.song;
   const oldStems = song ? song.stems.join() : "";
   if(nsong && (!song || song.name!==nsong.name || song.seconds!==nsong.seconds || nsong.stems.join()!==oldStems)){ song=nsong; buildSong(); }
   else { song = nsong; showVoiceStep(voiceInfo); }
 }
 function showVoiceStep(v){
-  const has=song && song.stems.includes("main_voice");
-  $("#voicepresets").hidden=!has;
-  $("#voicebox").hidden=!(song && v && v.available);
-  if(song && v && v.available){
-    const n=Math.max(1,Math.ceil(song.seconds*0.4/60));
-    $("#voicenote").textContent=`(takes about ${n} more minute${n>1?"s":""}`+(v.downloaded?"":`, needs a one-time ${v.mb} MB download`)+
-      "). It is not perfect on thick harmonies. Your song is not split again.";
-  }
+  $("#voicepresets").hidden=!(song && song.stems.includes("main_voice"));
+  $("#voicebox").hidden=!(song && v && v.ask);   // one-time question for a song made by an older version
 }
 function buildSong(){
   st = {}; song.stems.forEach(n=>st[n]={mute:false,solo:false,volume:1});
@@ -319,7 +316,8 @@ function bodyAll(){
 }
 function keytext(){ $("#keyval").textContent = semis===0?"same":(semis>0?"+":"")+semis; }
 
-$("#splitvoices").onclick=()=>run("voices",()=>post("/api/voices"));
+$("#voiceyes").onclick=()=>{ $("#voicebox").hidden=true; run("voices",()=>post("/api/voices")); };
+$("#voiceno").onclick=async()=>{ $("#voicebox").hidden=true; try{ await post("/api/voices_declined"); }catch(e){} };
 $("#demo").onclick=()=>run("open",()=>post("/api/demo"));
 $("#pick").onclick=()=>$("#file").click();
 function openSong(f){
@@ -329,7 +327,7 @@ function openSong(f){
   songSecs=Math.max(30, f.size/(/\.wav$/i.test(f.name)?176400:20000));  // quick guess; the real number replaces it
   const a=new Audio(URL.createObjectURL(f)); a.onloadedmetadata=()=>{ if(isFinite(a.duration)) songSecs=a.duration; };
   run("open",()=>{ upAbort=new AbortController();
-    return post(`/api/upload?name=${encodeURIComponent(f.name)}&provider=${p}&consent=${c}&voices=${$("#wantvoices").checked?1:0}`,f,true,upAbort.signal).finally(()=>{ upAbort=null; }); }); }
+    return post(`/api/upload?name=${encodeURIComponent(f.name)}&provider=${p}&consent=${c}`,f,true,upAbort.signal).finally(()=>{ upAbort=null; }); }); }
 $("#file").onchange=e=>{ openSong(e.target.files[0]); e.target.value=""; };
 const dz=$("#drop");
 ["dragenter","dragover"].forEach(n=>dz.addEventListener(n,e=>{e.preventDefault(); dz.classList.add("over");}));
