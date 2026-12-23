@@ -141,8 +141,18 @@ class DefaultSplit(unittest.TestCase):
         slow = [m for m in self.msgs if "slower" in m]
         self.assertTrue(slow)
         self.assertIn("takes longer", slow[0])
-        self.assertIn("about 4 minutes", harmony._msg("cpu", 241))
-        self.assertEqual(harmony._msg("mps", 241), harmony.STEP2)
+        self.assertIn("about 4 minutes", harmony._msg({"device": "cpu"}, 241))
+        self.assertEqual(harmony._msg({"device": "mps"}, 241), harmony.STEP2)
+        self.assertIn("short of free memory", harmony._msg({"device": "cpu", "why": "memory"}, 60))
+        self.assertIn("no usable Apple graphics chip", harmony._msg({"device": "cpu", "why": "nogpu"}, 60))
+
+    def test_device_choice(self):
+        pick = harmony.pick_device
+        self.assertEqual(pick(True, 12.0), ("mps", ""))
+        self.assertEqual(pick(True, 3.0), ("cpu", "memory"))          # a small Mac: the GPU needs about 4 GB more
+        self.assertEqual(pick(True, None), ("cpu", "memory"))         # memory unknown: take the safe one
+        self.assertEqual(pick(False, 12.0), ("cpu", "nogpu"))
+        self.assertEqual(pick(True, 12.0, "cpu"), ("cpu", "forced"))
 
     def test_old_song_gets_a_one_time_question(self):
         self.engine()

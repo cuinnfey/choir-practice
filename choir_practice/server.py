@@ -29,7 +29,7 @@ from .synth import TRUTH_SUFFIX, make_demo_song
 
 STEP1 = "Step 1 of 2: splitting the band from the singers"
 STEP1_SHARE = 0.35      # step 1 is about a third of the work on the Apple GPU (measured, see docs/results/v013_report.md)
-ETA_GPU, ETA_CPU = 1.3, 2.0    # seconds of work per second of song, for the page's first guess (re-set from the measurement)
+ETA_GPU, ETA_CPU = 1.3, 2.0    # seconds of work per second of song, for the page: measured 1.06 on the Apple GPU path, 1.25 on the CPU path (16 GB Mac); margin for slower Macs
 STATIC = Path(__file__).parent / "static"
 PORT = 8765
 MAX_UPLOAD = 1_000_000_000
@@ -169,14 +169,15 @@ class App:
         if not m or not self.voices_state(m)["available"]:
             raise ChoirError("This song cannot be split into main and backing voices right now.")
         stems = self.proj / "stems"
-        harmony.split_voices(stems / "vocals.wav", stems, self.settings.home,
+        res = harmony.split_voices(stems / "vocals.wav", stems, self.settings.home,
                              lambda f, msg="": prog(lo + (1 - lo) * f, msg),
                              allow_download=self.settings.allow_model_download,
                              opener=getattr(self, "opener", None))
         names = []
         for n in m["stems"]:
             names += [harmony.MAIN, harmony.BACKING] if n == "vocals" else [n]
-        m.update(stems=names, voice_split=True, voice_asked=True)
+        m.update(stems=names, voice_split=True, voice_asked=True, voice_device=res["device"],
+                 voice_seconds=round(res["seconds"], 1))     # for the person who measures or helps
         self._save_meta(m)
 
     def split_voices(self):

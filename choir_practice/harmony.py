@@ -24,7 +24,8 @@ MAIN, BACKING = "main_voice", "backing_voices"
 CHUNK_S, OVERLAP_S = 4.0, 2.0   # 12 s pieces held 4.2 GB on the Apple GPU, 4 s pieces 2.0 GB (see report)
 SUM_TOLERANCE = 0.01      # main + backing may differ from the vocals by at most 1% (-40 dB) of its level
 STEP2 = "Step 2 of 2: splitting the main voice from the backing voices"
-CPU_SECONDS_PER_SECOND = 0.9    # measured: 210 s for a 241 s song on the CPU only (Apple silicon, 16 GB)
+CPU_SECONDS_PER_SECOND = 0.9    # measured: 0.8 to 0.9 times the song's length on the CPU only (Apple silicon, 16 GB)
+MPS_MIN_FREE_GB = 6.5           # measured peak on the Apple GPU is 4.1 GB (4.9 GB with step 1's leftovers); keep 1.5 GB spare
 ENGINE_MISSING = ("The main-voice splitting engine is not installed. This needs the 'torch' package "
                   "(several GB, the same one the song splitter uses). Ask the project owner to set it up.")
 
@@ -61,12 +62,33 @@ def load_model(folder: Path, device: str):
     return model.eval().to(device)
 
 
+def pick_device(mps_available: bool, free_gb: float | None, forced: str | None = None) -> tuple[str, str]:
+    """('mps' or 'cpu', why). The Apple GPU is used when it exists AND there is memory for it: measured in
+    the built app (torch 2.10), 4 s pieces peak at about 4.1 GB on the GPU and 1.4 GB on the CPU, while the
+    speed is nearly the same (0.7 vs 0.8 times the song's length). `forced` ('cpu' or 'mps', from the
+    CHOIR_VOICE_DEVICE environment variable) is only for tests and measuring. `why` is '' for the GPU,
+    'forced', 'nogpu' or 'memory' for the CPU."""
+    if forced in ("cpu", "mps"):
+        return forced, "forced"
+    if not mps_available:
+        return "cpu", "nogpu"
+    if free_gb is None or free_gb < MPS_MIN_FREE_GB:
+        return "cpu", "memory"
+    return "mps", ""
+
+
 def make_apply(folder: Path, device: str | None = None):
     """Returns (apply(chunk (n,2) float32) -> main (n,2), info dict). Falls back from MPS to CPU."""
     import torch
-    dev = device or ("mps" if torch.backends.mps.is_available() else "cpu")
+    from .separators import available_memory_gb
+    why = ""
+    if device:
+        dev = device
+    else:
+        dev, why = pick_device(torch.backends.mps.is_available(), available_memory_gb(),
+                               os.environ.get("CHOIR_VOICE_DEVICE"))
     model = load_model(folder, dev)
-    info = {"device": dev}
+    info = {"device": dev, "why": why}
 
     def apply(x: np.ndarray) -> np.ndarray:
         n0 = len(x)
@@ -79,7 +101,7 @@ def make_apply(folder: Path, device: str | None = None):
         except RuntimeError:
             if info["device"] == "cpu":
                 raise
-            info["device"] = "cpu"        # shortcut: one slow retry on the CPU if the GPU path fails
+            info["device"], info["why"] = "cpu", "gpufail"        # shortcut: one slow retry on the CPU if the GPU path fails
             model.to("cpu")
             with torch.no_grad():
                 y = model(t)
@@ -91,13 +113,16 @@ def make_apply(folder: Path, device: str | None = None):
     return apply, info
 
 
-def _msg(device: str, seconds: float) -> str:
-    """The progress message. On the CPU it says plainly that this takes longer, and about how long."""
-    if device != "cpu":
+def _msg(info: dict, seconds: float) -> str:
+    """The progress message. On the CPU it says plainly why, that this takes longer, and about how long."""
+    if info.get("device") != "cpu":
         return STEP2
     mins = max(1, round(seconds * CPU_SECONDS_PER_SECOND / 60))
-    return (f"{STEP2}. The Apple graphics chip is not working here, so this uses the slower "
-            f"processor and takes longer: about {mins} minute{'s' if mins != 1 else ''}")
+    reason = {"memory": "Your Mac is short of free memory, so I use the slower processor, which needs less memory",
+              "nogpu": "This Mac has no usable Apple graphics chip, so I use the slower processor",
+              "forced": "I am using the slower processor"
+              }.get(info.get("why"), "The Apple graphics chip did not work here, so I use the slower processor")
+    return f"{STEP2}. {reason}, and it takes longer: about {mins} minute{'s' if mins != 1 else ''}"
 
 
 def check_sum(vocals: Path, main: Path, backing: Path) -> dict:
@@ -153,7 +178,7 @@ def split_voices(vocals: Path, out_dir: Path, home: Path, progress=None, allow_d
             if len(starts) > 1 and n - starts[-1] <= ov:
                 starts.pop()      # a last piece shorter than the cross-fade would not fade out cleanly: fold it in
             for i, s0 in enumerate(starts):
-                prog(base + (1 - base) * i / len(starts), _msg(info["device"], n / SR))
+                prog(base + (1 - base) * i / len(starts), _msg(info, n / SR))
                 last = i == len(starts) - 1
                 x = to_stereo(r.read(s0, (n - s0) if last else chunk + ov))
                 y = apply_fn(x)[: len(x)]
@@ -179,4 +204,4 @@ def split_voices(vocals: Path, out_dir: Path, home: Path, progress=None, allow_d
             pass
     prog(1.0, STEP2)
     return {"main": out_dir / f"{MAIN}.wav", "backing": out_dir / f"{BACKING}.wav",
-            "device": info["device"], "seconds": time.time() - t0, **sums}
+            "device": info["device"], "why": info.get("why", ""), "seconds": time.time() - t0, **sums}

@@ -42,7 +42,7 @@ class AppFeatureTests(unittest.TestCase):
                 separators.check_memory_gate(separators.MIN_FREE_MEM_GB)
         self.assertIn("close other apps", str(cm.exception))
         self.assertIn("then try again", str(cm.exception))
-        self.assertEqual(separators.MIN_FREE_MEM_GB, 2.0)
+        self.assertEqual(separators.MIN_FREE_MEM_GB, 2.5)
 
     def test_memory_gate_passes_when_enough_or_unknown(self):
         with mock.patch.object(separators, "available_memory_gb", return_value=2.5):

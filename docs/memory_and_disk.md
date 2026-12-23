@@ -6,7 +6,7 @@
 | Read and write audio in blocks, never a whole song | `audio.py`, `mixer.py` | 10 s mix blocks |
 | Key and speed work in chunks with a cross-fade | `dsp.py` | 20 s chunks, 1 s overlap |
 | Real model works in chunks, streams each stem to disk | `separators.py` | 60 s chunks, 2 s overlap |
-| Refuse to start the real model when memory is low | `check_memory_gate` | needs 3.0 GB free |
+| Refuse to start the real model when memory is low | `check_memory_gate` | needs 2.5 GB free (0.1.3; was 3.0, then 2.0). Step 2 uses the Apple GPU only with 6.5 GB free (`harmony.MPS_MIN_FREE_GB`), else the CPU |
 | Refuse a model download when disk is low | `check_disk_gate` | needs 25 GB free on `/System/Volumes/Data` (owner's rule) |
 | Refuse to open a song with under 1.5 GB disk free | `server.py` | 1.5 GB |
 | Scratch audio is removed after each export | `export.py` | tested |

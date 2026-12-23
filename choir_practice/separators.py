@@ -28,10 +28,12 @@ Progress = Optional[Callable[[float, str], None]]
 
 DISK_GATE_GB = 25.0       # owner's rule: need this much free before any model download
 DATA_VOLUME = "/System/Volumes/Data"
-# Memory gate, tuned for an 8 GB Mac: the model peaked at 2.0 GB (two real songs, 60 s chunks).
-# "Free" here is what macOS reports as free or reclaimable, so 2.0 GB equals the measured peak.
-# The old gate (3.0 GB) would often refuse on an 8 GB Mac with a browser open.
-MIN_FREE_MEM_GB = 2.0
+# Memory gate, tuned for an 8 GB Mac. Measured in the built app (4-minute clip): step 1 (HTDemucs, CPU)
+# peaks at 2.1 GB of memory footprint, step 2 on the CPU at 1.4 GB. "Free" here is what macOS reports as
+# free or reclaimable. The gate is the peak plus some spare (the old 3.0 GB refused too often on an 8 GB
+# Mac with a browser open; 2.0 GB was below the real peak). Step 2 on the Apple GPU needs more and is chosen
+# only when much more is free (harmony.MPS_MIN_FREE_GB), else it runs on the CPU.
+MIN_FREE_MEM_GB = 2.5
 
 
 class Separator:
