@@ -21,7 +21,7 @@ from .harmony_download import CKPT, YAML, download_karaoke, is_downloaded, model
 from .separators import DISK_GATE_GB, MIN_FREE_MEM_GB, check_disk_gate, check_memory_gate
 
 MAIN, BACKING = "main_voice", "backing_voices"
-CHUNK_S, OVERLAP_S = 12.0, 2.0
+CHUNK_S, OVERLAP_S = 4.0, 2.0   # 12 s pieces held 4.2 GB on the Apple GPU, 4 s pieces 2.0 GB (see report)
 SUM_TOLERANCE = 0.01      # main + backing may differ from the vocals by at most 1% (-40 dB) of its level
 ENGINE_MISSING = ("The main-voice splitting engine is not installed. This needs the 'torch' package "
                   "(several GB, the same one the song splitter uses). Ask the project owner to set it up.")
@@ -81,7 +81,10 @@ def make_apply(folder: Path, device: str | None = None):
             model.to("cpu")
             with torch.no_grad():
                 y = model(t)
-        return y[0].cpu().numpy().T.astype(np.float32)[:n0]
+        out = y[0].cpu().numpy().T.astype(np.float32)[:n0]
+        if info["device"] == "mps":
+            torch.mps.empty_cache()       # hand GPU memory back after every piece so it does not pile up
+        return out
 
     return apply, info
 
@@ -136,10 +139,12 @@ def split_voices(vocals: Path, out_dir: Path, home: Path, progress=None, allow_d
             chunk, ov = int(chunk_s * SR), int(overlap_s * SR)
             oa_m, oa_b = OverlapAdd(wm), OverlapAdd(wb)
             starts = list(range(0, max(n, 1), chunk))
+            if len(starts) > 1 and n - starts[-1] <= ov:
+                starts.pop()      # a last piece shorter than the cross-fade would not fade out cleanly: fold it in
             for i, s0 in enumerate(starts):
                 prog(base + (1 - base) * i / len(starts), f"Splitting voices: part {i + 1} of {len(starts)}")
                 last = i == len(starts) - 1
-                x = to_stereo(r.read(s0, chunk + (0 if last else ov)))
+                x = to_stereo(r.read(s0, (n - s0) if last else chunk + ov))
                 y = apply_fn(x)[: len(x)]
                 fi, fo = (0 if i == 0 else ov), (0 if last else ov)
                 oa_m.add(y, s0, fi, fo)

@@ -36,7 +36,30 @@ def main(phase, song, work, label, device=None):
                    peak_gb=round(peak_gb(), 2), files={k: p.stat().st_size for k, p in stems.items()})
     elif phase == "voices":
         from choir_practice.harmony import split_voices
-        r = split_voices(d / "stems" / "vocals.wav", d / "stems", Settings.load().home, device=device)
+        import os, threading
+        samples = [0.0]
+        stop = threading.Event()
+
+        def sampler():                      # GPU memory the driver holds, sampled while the split runs
+            import torch
+            while not stop.is_set():
+                if torch.backends.mps.is_available():
+                    samples[0] = max(samples[0], torch.mps.driver_allocated_memory() / 1e9)
+                time.sleep(0.2)
+        threading.Thread(target=sampler, daemon=True).start()
+        kw = {"chunk_s": float(os.environ["HARMONY_CHUNK"])} if os.environ.get("HARMONY_CHUNK") else {}
+        r = split_voices(d / "stems" / "vocals.wav", d / "stems", Settings.load().home, device=device, **kw)
+        import numpy as np
+        lv = {}
+        for k, f in (("vocals", d / "stems" / "vocals.wav"), ("main", r["main"]), ("backing", r["backing"])):
+            with WavReader(f) as rd:
+                x = np.concatenate([b.astype(np.float64) for b in rd.blocks(44100 * 20)])
+            lv[k + "_rms_db"] = round(20 * np.log10(np.sqrt((x ** 2).mean()) + 1e-12), 1)
+        gpu = 0.0
+        if r["device"] == "mps":
+            import torch
+            gpu = torch.mps.driver_allocated_memory() / 1e9   # also see torch.mps.current_allocated_memory()   # GPU memory the driver reserved (shared with RAM)
+        res.update(lv, gpu_driver_gb=round(gpu, 2))
         res.update(seconds=round(r["seconds"], 1), device=r["device"], peak_gb=round(peak_gb(), 2),
                    rel_error=r["rel_error"], max_abs=r["max_abs"],
                    files={k: Path(r[k]).stat().st_size for k in ("main", "backing")})
