@@ -43,7 +43,8 @@ def snapshot_dir(cache_root: Path) -> Path:
     return Path(cache_root) / "models--adefossez--HTDemucs" / "snapshots" / REVISION
 
 
-def _fetch(url: str, dest: Path, size: int, sha: str, base: float, span: float, progress, opener):
+def _fetch(url: str, dest: Path, size: int, sha: str, base: float, span: float, progress, opener,
+           message: str = FIRST_RUN_MESSAGE):
     part = dest.with_name(dest.name + ".part")
     h = hashlib.sha256()
     got = 0
@@ -58,7 +59,7 @@ def _fetch(url: str, dest: Path, size: int, sha: str, base: float, span: float, 
                     h.update(block)
                     got += len(block)
                     if progress:
-                        progress(base + span * min(got / size, 1.0), FIRST_RUN_MESSAGE)
+                        progress(base + span * min(got / size, 1.0), message)
         except NETWORK_ERRORS as e:
             raise ChoirError(OFFLINE_MESSAGE) from e
         if got != size or h.hexdigest() != sha:
